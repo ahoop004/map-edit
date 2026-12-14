@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QColor,
     QCursor,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
     QPolygonF,
@@ -22,13 +23,16 @@ from PySide6.QtWidgets import (
     QGraphicsEllipseItem,
     QGraphicsItem,
     QGraphicsLineItem,
+    QGraphicsPathItem,
     QGraphicsPolygonItem,
     QGraphicsScene,
     QGraphicsTextItem,
     QGraphicsView,
+    QLabel,
 )
 
 from map_editor.constants import (
+    FEATURE_COLORS,
     CAR_LENGTH_M,
     CAR_WIDTH_M,
     DEFAULT_TRACK_WIDTH_TARGET,
@@ -82,6 +86,14 @@ class MapViewer(QGraphicsView):
         self._spawn_stamp_dragging: bool = False
         self._spawn_stamp_preview_poses: list[Pose2D] = []
         self._annotations_cache = MapAnnotations()
+        self._feature_paths = []
+        self._legend = QLabel(self.viewport())
+        self._legend.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._legend.setStyleSheet("background: #252525; color: white; padding: 5px;")
+        self._legend.setText("<br>".join(
+            f"<font color='{color}'>■</font> {kind}" for kind, color in FEATURE_COLORS.items()))
+        self._legend.adjustSize()
+        self._legend.move(8, 8)
         self._width_highlight_segments: list[tuple[Point2D, Point2D]] = []
         self._width_threshold: float = DEFAULT_TRACK_WIDTH_TARGET
 
@@ -109,6 +121,23 @@ class MapViewer(QGraphicsView):
         if self._placement_mode is MapViewer.PlacementMode.SPAWN:
             # Refresh preview using new settings.
             self._refresh_spawn_preview()
+
+    def set_features(self, paths):
+        self._feature_paths = paths
+        self._legend.setVisible(bool(paths))
+        self.update_annotations(self._annotations_cache)
+
+    def _feature_items(self):
+        for kind, points in self._feature_paths:
+            path = QPainterPath(self._world_to_scene(*points[0]))
+            for point in points[1:]:
+                path.lineTo(self._world_to_scene(*point))
+            item = QGraphicsPathItem(path)
+            pen = QPen(QColor(FEATURE_COLORS[kind]), 4)
+            pen.setCosmetic(True)
+            item.setPen(pen)
+            item.setZValue(8.25)
+            yield item
 
     def set_track_width_highlights(
         self, segments: Iterable[tuple[Point2D, Point2D]], threshold: float
@@ -158,6 +187,8 @@ class MapViewer(QGraphicsView):
         self._centerline_temp_points.clear()
         self._spawn_preview_polygons.clear()
         self._spawn_preview_headings.clear()
+        self._feature_paths = []
+        self._legend.hide()
         self._width_highlight_segments.clear()
         self._annotations_cache = MapAnnotations()
         self._pixmap_width = self._pixmap_height = 0.0
@@ -217,6 +248,7 @@ class MapViewer(QGraphicsView):
         overlay_items.extend(self._build_start_finish_overlay(annotations, marker_radius))
         overlay_items.extend(self._build_spawn_overlays(annotations, marker_radius))
         overlay_items.extend(self._build_centerline_overlay(annotations, marker_radius))
+        overlay_items.extend(self._feature_items())
         overlay_items.extend(self._build_width_highlight_overlays(marker_radius))
 
         self.set_overlay_items(overlay_items)

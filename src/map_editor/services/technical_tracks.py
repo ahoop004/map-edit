@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import numpy as np
+from map_editor.services import characteristics
 from map_editor.geometry import GeometryError
 from map_editor.geometry.measurement import position_curvatures
 from map_editor.geometry.technical import TechnicalManeuver, validate_technical
@@ -254,6 +255,7 @@ def publish_technical(spec,output_dir,*,reference=None,prepared=None):
             artifact_sha256=hashes,validation=prepared.metadata['provenance']['validation'],
             continuity=prepared.metadata['provenance']['continuity_residuals'],statistics=prepared.statistics,
             layout_attempts=prepared.metadata['provenance']['layout_attempts'])
+        report["characteristics_sha256"] = characteristics.replay_inventory(path, replay_dir)
         (staging/(spec.track_id+'_validation.json')).write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
         output_dir.mkdir(exist_ok=False)
         try:

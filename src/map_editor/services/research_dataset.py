@@ -54,6 +54,16 @@ def verify_entry(root,entry,slot=None):
     validation=json.loads(safe_path(root,entry['validation']).read_text())
     expected={str((safe_path(root,entry['map']).parent/name).relative_to(root)) for name in validation['artifact_sha256']}
     expected.add(entry['validation'])
+    if 'characteristics_sha256' in validation:
+        folder = safe_path(root, entry['map']).parent
+        derived = validation['characteristics_sha256']
+        if set(derived) != {native.track_id+'_characteristics.'+ext for ext in ('json','txt')}:
+            raise GeometryError('Incomplete characterization inventory')
+        for name, digest in derived.items():
+            relative = str((folder/name).relative_to(root))
+            if entry['artifact_sha256'].get(relative) != digest:
+                raise GeometryError('Characterization checksum mismatch')
+            expected.add(relative)
     if set(entry['artifact_sha256'])!=expected or validation['statistics']!=entry['statistics']:
         raise GeometryError('Manifest artifact coverage or validation statistics mismatch')
     if validation['recipe_replay']!=dict(status='passed',byte_identical=True,artifacts_compared=10):raise GeometryError('Dataset entry lacks native byte replay')
@@ -64,6 +74,8 @@ def _entry(root,slot,spec,bundle,screening):
     folder=bundle.parent;metadata_path=folder/(spec.track_id+'_metadata.json');report_path=folder/(spec.track_id+'_validation.json')
     metadata=json.loads(metadata_path.read_text());report=json.loads(report_path.read_text())
     checksums={str((folder/name).relative_to(root)):checksum for name,checksum in report['artifact_sha256'].items()}
+    checksums.update({str((folder/name).relative_to(root)): digest
+                      for name, digest in report.get('characteristics_sha256', {}).items()})
     checksums[str(report_path.relative_to(root))]=hashlib.sha256(report_path.read_bytes()).hexdigest()
     return dict(slot_id=slot.slot_id,split=slot.split,generation_mode=slot.generation_mode,target_family=slot.family,
         complexity=slot.complexity,scale=slot.scale,parent_lineage=slot.parent_lineage,track_id=spec.track_id,

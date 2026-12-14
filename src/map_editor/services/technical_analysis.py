@@ -49,8 +49,8 @@ def distribution(values):
         maximum=float(values.max()) if len(values) else None,values=values.tolist())
 
 
-def analyze_geometry(points, *, sigma_m=.4, spacing_m=.1, straight_threshold=.025,
-                     minimum_corner_length_m=.6, minimum_corner_angle_deg=15., include_profile=False):
+def periodic_geometry(points, sigma_m, spacing_m):
+    """Smoothed positions, uniform source spacing, lap, chords, turns, local ds and signed curvature."""
     xy,step,raw_lap=resample(points,spacing_m)
     if not math.isfinite(sigma_m) or sigma_m<0:
         raise ValueError('Smoothing sigma must be finite and nonnegative')
@@ -64,6 +64,12 @@ def analyze_geometry(points, *, sigma_m=.4, spacing_m=.1, straight_threshold=.02
     turn=np.arctan2(prev[:,0]*edges[:,1]-prev[:,1]*edges[:,0],(prev*edges).sum(axis=1))
     ds=(chords+np.roll(chords,1))/2
     k=turn/ds
+    return xy, step, raw_lap, chords, turn, ds, k
+
+
+def analyze_geometry(points, *, sigma_m=.4, spacing_m=.1, straight_threshold=.025,
+                     minimum_corner_length_m=.6, minimum_corner_angle_deg=15., include_profile=False):
+    xy,step,raw_lap,chords,turn,ds,k=periodic_geometry(points,sigma_m,spacing_m)
     lap=float(chords.sum())
     rate=(np.roll(k,-1)-np.roll(k,1))/(2*ds)
     labels=np.where(k>straight_threshold,1,np.where(k < -straight_threshold,-1,0))

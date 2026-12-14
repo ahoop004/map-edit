@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 from time import perf_counter
 import numpy as np
+from map_editor.services import characteristics
 from map_editor.geometry import GeometryError
 from map_editor.geometry.corridor import variable_boundaries,validate_corridor,validate_raster_corridor
 from map_editor.geometry.measurement import position_curvatures
@@ -237,6 +238,7 @@ def publish_research(spec,output_dir,*,prepared=None,profile=None):
             identity=prepared.metadata['provenance']['identity'],statistics=prepared.statistics,validation=prepared.metadata['provenance']['validation'],
             recipe_replay=dict(status='passed',byte_identical=True,artifacts_compared=len(names)),artifact_sha256=hashes,
             layout_attempts=prepared.metadata['provenance']['layout_attempts'])
+        report["characteristics_sha256"] = characteristics.replay_inventory(path, replay_dir)
         (staging/(spec.track_id+'_validation.json')).write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
         if output_dir.exists():raise FileExistsError('Refusing to overwrite research bundle')
         # Staging is on the destination filesystem. Publish the complete

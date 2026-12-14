@@ -10,6 +10,7 @@ from typing import Iterable, Sequence
 import yaml
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
+from map_editor.services import characteristics
 from map_editor.exporters.centerline import CenterlineSample, export_centerline_csv, resample_centerline
 from map_editor.models.annotations import LineSegment, MapAnnotations, Point2D, StartFinishLine
 from map_editor.services.geometry_metadata import build_geometry_metadata, write_geometry_metadata
@@ -371,6 +372,7 @@ def export_track_geometry(
     (output_dir / f"{stem}_generation.yaml").write_text(
         yaml.safe_dump(recipe, sort_keys=False), encoding="utf-8")
     write_geometry_metadata(metadata_contract, output_dir / f"{stem}_metadata.json")
+    characteristics.generate(characteristics.source_geometry(yaml_path, document))
     return yaml_path
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 from PySide6.QtGui import QImage,QPainter,QPen,QColor
+from map_editor.services import characteristics
 from map_editor.exporters.centerline import export_centerline_csv
 from map_editor.models.annotations import MapAnnotations
 from .wall_extraction import export_walls_csv
@@ -69,4 +70,5 @@ def export_offline(spec,geometry,metadata,recipe,raster,directory):
     recipe=dict(recipe,achieved=geometry.metrics,files={k:v for k,v in metadata['artifacts'].items() if k in ('map','image','pgm','centerline','walls','track_profile','metadata')})
     (directory/(stem+'_generation.yaml')).write_text(yaml.safe_dump(recipe,sort_keys=False))
     write_geometry_metadata(metadata,directory/(stem+'_metadata.json'))
+    characteristics.generate(characteristics.source_geometry(path, document))
     return path

@@ -12,6 +12,7 @@ import shutil
 import tempfile
 
 import numpy as np
+from map_editor.services import characteristics
 from map_editor.exporters.centerline import CenterlineSample
 from map_editor.geometry import GeometryError, Maneuver
 from map_editor.geometry.measurement import position_curvatures, validate_maneuver
@@ -302,6 +303,7 @@ def generate_composite_bundle(spec,output_dir,*,reference=None,verify_replay=Tru
             continuity=prepared.metadata["provenance"]["continuity_residuals"],
             closure_attempts=prepared.metadata["provenance"]["closure_attempts"],
             integration=integration,recipe_replay=replay,artifact_sha256=hashes)
+        report["characteristics_sha256"] = characteristics.replay_inventory(path, replay_dir if verify_replay else None)
         (staging/f"{spec.track_id}_validation.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
         output_dir.mkdir(exist_ok=False)
         try:

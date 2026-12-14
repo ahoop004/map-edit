@@ -14,6 +14,7 @@ import tempfile
 
 import numpy as np
 
+from map_editor.services import characteristics
 from map_editor.exporters.centerline import CenterlineSample
 from map_editor.geometry import GeometryError
 from map_editor.geometry.measurement import measure, position_curvatures, validate_maneuver
@@ -299,6 +300,7 @@ def publish_specialist(spec, prepared, output_dir, *, reference=None, verify_rep
                       statistics=prepared.statistics, validation=prepared.metadata["provenance"]["validation"],
                       continuity=prepared.metadata["provenance"]["continuity_residuals"],
                       integration=integration, recipe_replay=replay, artifact_sha256=hashes)
+        report["characteristics_sha256"] = characteristics.replay_inventory(path, replay_dir if verify_replay else None)
         (staging/f"{spec.track_id}_validation.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
         # Atomically reserve the final directory. Never replace pre-existing data.
         output_dir.mkdir(exist_ok=False)

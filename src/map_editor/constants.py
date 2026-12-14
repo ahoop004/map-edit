@@ -12,3 +12,8 @@ DEFAULT_WINDOW_HEIGHT = 720
 # Track analysis defaults
 DEFAULT_CENTERLINE_SPACING = 0.2  # meters between centerline samples
 DEFAULT_TRACK_WIDTH_TARGET = 2.2  # meters for auto-scale calculation
+
+FEATURE_COLORS = {
+    "straight": "#00a896", "sweeper": "#3478ed", "hairpin": "#e33445",
+    "chicane": "#ff9000", "s_curve": "#af52de", "other": "#808080",
+}

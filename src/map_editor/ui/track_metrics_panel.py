@@ -7,13 +7,15 @@ from typing import Iterable
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
+    QCheckBox,
     QLabel,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from map_editor.constants import DEFAULT_TRACK_WIDTH_TARGET
+from map_editor.services.characteristics import summary
+from map_editor.constants import DEFAULT_TRACK_WIDTH_TARGET, FEATURE_COLORS
 from map_editor.services.track_metrics import TrackWidthProfile, TrackWidthSample
 from map_editor.ui.collapsible_section import CollapsibleSection
 
@@ -116,8 +118,42 @@ class TrackMetricsPanel(QWidget):
         content.addWidget(self._auto_scale_button)
 
         root.addWidget(section)
+        features = CollapsibleSection("Characteristics", self)
+        root.addWidget(features)
+        self.status = QLabel(self)
+        self.status.setWordWrap(True)
+        self.generate = QPushButton(self)
+        self.metrics = QLabel(self)
+        self.metrics.setWordWrap(True)
+        self.distribution = QLabel(self)
+        self.overlay = QCheckBox("Show Feature Overlay", self)
+        self.open_report = QPushButton("Open Text Report", self)
+        for widget in (self.status, self.generate, self.metrics, self.distribution,
+                       self.overlay, self.open_report):
+            features.content_layout().addWidget(widget)
+        self.set_characteristics("No map")
         root.addStretch(1)
         self._update_state()
+
+    def set_characteristics(self, status, data=None, writable=False):
+        self.status.setText(status)
+        self.generate.setText("Generate Characteristics" if status in ("Missing", "No map")
+                              else "Regenerate Characteristics")
+        self.generate.setEnabled(writable)
+        self.open_report.setEnabled(bool(data))
+        self.overlay.setEnabled(bool(data))
+        self.metrics.setText(summary(data) if data else "")
+        if not data:
+            self.overlay.setChecked(False)
+            self.distribution.clear()
+            return
+        rows = ["<table cellspacing='5'><tr><th>Feature</th><th>Count</th><th>m</th><th>%</th></tr>"]
+        for kind, color in FEATURE_COLORS.items():
+            f = data["features"][kind]
+            rows.append(f"<tr><td><font color='{color}'>■</font> {kind}</td>"
+                        f"<td>{f['count']}</td><td>{f['length_m']:.1f}</td>"
+                        f"<td>{f['percentage']:.1f}</td></tr>")
+        self.distribution.setText("".join(rows)+"</table>")
 
     def set_profile(self, profile: TrackWidthProfile | None, threshold: float) -> None:
         self._profile = profile

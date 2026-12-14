@@ -8,8 +8,8 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QUndoStack
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -56,6 +56,7 @@ from map_editor.services.diagnostics import DiagnosticsReport, analyse_bundle
 from map_editor.services.map_loader import MapBundleLoader, MapBundleLoadResult
 from map_editor.services.procedural_track import TrackSpecError, generate_track_bundle
 from map_editor.services.paper_tracks import generate_paper_collection
+from map_editor.services import characteristics
 from map_editor.services.track_metrics import (
     TrackWidthProfile,
     compute_track_width_profile,
@@ -114,6 +115,10 @@ class MainWindow(QMainWindow):
         self._create_docks()
         self._set_map_controls_enabled(False)
         self._connect_viewer_signals()
+        self._feature_paths = []
+        self._track_metrics_panel.generate.clicked.connect(self._generate_characteristics)
+        self._track_metrics_panel.overlay.toggled.connect(self._show_features)
+        self._track_metrics_panel.open_report.clicked.connect(self._open_report)
         self._track_metrics_panel.autoScaleRequested.connect(self._auto_scale_track_width)
         self._track_metrics_panel.computeRequested.connect(self._compute_track_metrics)
         self._map_viewer.set_spawn_stamp_settings(self._spawn_stamp_settings)
@@ -374,12 +379,16 @@ class MainWindow(QMainWindow):
             return False
 
         self._current_bundle = bundle
+        regenerate = self._geometry_changed() and any(
+            file.exists() for file in characteristics.report_paths(saved_path))
         self._current_map = saved_path
         self._saved_bundle = deepcopy(bundle)
         self._update_modified_state()
         self._refresh_annotation_context()
         self.statusBar().showMessage(f"Saved: {saved_path.name}")
         self._refresh_diagnostics()
+        if regenerate and self._track_metrics_panel.generate.isEnabled():
+            self._generate_characteristics()
         return True
 
     def _update_modified_state(self) -> None:
@@ -959,6 +968,13 @@ class MainWindow(QMainWindow):
                     exported.append(walls_target.name)
                 else:
                     skipped.append("no walls detected")
+                if len(bundle.annotations.centerline) >= 4:
+                    try:
+                        run_in_thread(lambda: characteristics.generate(
+                            characteristics.source_geometry(yaml_target, bundle)), parent=self)
+                        exported.extend(p.name for p in characteristics.report_paths(yaml_target))
+                    except (ValueError, ArithmeticError) as exc:
+                        skipped.append(f"characteristics ({exc})")
         except (OSError, MapYamlError, WallExtractionError) as exc:
             if show_result:
                 QMessageBox.critical(self, "Export failed", str(exc))
@@ -1000,6 +1016,55 @@ class MainWindow(QMainWindow):
         self._track_width_profile = None
         self._track_metrics_panel.set_controls_enabled(True)
         self._update_track_metrics()
+        self._refresh_characteristics()
+
+    def _geometry_changed(self):
+        current, saved = self._current_bundle, self._saved_bundle
+        if not current or not saved:
+            return False
+        def geometry(bundle):
+            m = bundle.metadata
+            return (m.resolution, m.origin_x, m.origin_y, m.origin_theta, bundle.annotations.centerline)
+        return geometry(current) != geometry(saved)
+
+    def _show_features(self, checked):
+        self._map_viewer.set_features(self._feature_paths if checked else [])
+
+    def _open_report(self):
+        _, report = characteristics.report_paths(self._current_bundle.yaml_path)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(report.resolve())))
+
+    def _generate_characteristics(self):
+        with show_busy_dialog(self, "Measuring track geometry…"):
+            self._refresh_characteristics(generate=True)
+
+    def _refresh_characteristics(self, generate=False):
+        panel = self._track_metrics_panel
+        bundle = self._current_bundle
+        path = bundle.yaml_path
+        self._feature_paths = []
+        if not path or self._geometry_changed():
+            panel.set_characteristics("Stale — save geometry first" if path else "Save the map first")
+            return
+        writable = not characteristics.published(path)
+
+        def measure():
+            source = characteristics.source_geometry(path, bundle)
+            if generate and writable:
+                status, data = "Current", characteristics.generate(source)
+            else:
+                status, data = characteristics.inspect_reports(source)
+            paths = characteristics.overlay_paths(source, data) if data else []
+            return status, data, paths
+
+        try:
+            status, data, self._feature_paths = run_in_thread(measure, parent=self)
+        except (OSError, ValueError, TypeError, ArithmeticError, KeyError, csv.Error) as exc:
+            panel.set_characteristics(f"Unavailable — {exc}", writable=generate and writable)
+            return
+        panel.set_characteristics(status if writable else status+" (immutable dataset)", data, writable)
+        if panel.overlay.isChecked():
+            self._show_features(True)
 
     def _install_menu_refresh(self, menu: QMenu) -> None:
         menu.aboutToHide.connect(self._refresh_after_menu)
