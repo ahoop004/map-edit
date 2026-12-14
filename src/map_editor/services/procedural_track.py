@@ -11,6 +11,8 @@ import yaml
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 from map_editor.services import characteristics
+from map_editor.services.alignment import align_centerline, align_profile
+from map_editor.services.yaml_serializer import _parse_start_finish
 from map_editor.exporters.centerline import CenterlineSample, export_centerline_csv, resample_centerline
 from map_editor.models.annotations import LineSegment, MapAnnotations, Point2D, StartFinishLine
 from map_editor.services.geometry_metadata import build_geometry_metadata, write_geometry_metadata
@@ -42,6 +44,7 @@ class TrackSpec:
     provenance: dict = field(default_factory=dict)
     occupancy_mode: str = "walls"
     track_metadata: dict = field(default_factory=dict)
+    finish_line: dict | None = None
 
 
 class TrackSpecError(ValueError):
@@ -117,6 +120,7 @@ def load_track_spec(path: Path) -> TrackSpec:
         provenance=data.get("provenance", {}),
         occupancy_mode=data.get("occupancy_mode", "walls"),
         track_metadata=data.get("track_metadata", {}),
+        finish_line=data.get("finish_line"),
     )
 
 
@@ -256,6 +260,9 @@ def prepare_track_geometry(spec: TrackSpec) -> TrackGeometry:
     if spec.wall_smoothing_passes > 0:
         walls = [_smooth_closed_polyline(wall, spec.wall_smoothing_passes) for wall in walls]
     walls = _scale_walls_to_width(centerline_points, walls, spec.track_width)
+    if spec.finish_line:
+        aligned = align_centerline([(p.x, p.y) for p in centerline_points], _parse_start_finish(spec.finish_line))
+        centerline_points = [Point2D(float(x), float(y)) for x, y in aligned.points]
     try:
         profile = build_track_profile(centerline_points, walls)
     except ValueError as exc:
@@ -314,6 +321,8 @@ def export_track_geometry(
     except ValueError as exc:
         raise TrackSpecError(f"Invalid track metadata: {exc}") from exc
 
+    if generation_recipe is None:
+        align_profile(geometry, metadata_contract)
     stem = spec.stem
     png_path = output_dir / f"{stem}.png"
     pgm_path = output_dir / f"{stem}.pgm"
@@ -340,7 +349,8 @@ def export_track_geometry(
     )
 
     annotations = MapAnnotations(centerline=centerline_points,
-                                 start_finish_line=build_finish_line(geometry))
+                                 start_finish_line=(_parse_start_finish(spec.finish_line) if spec.finish_line
+                                                    else build_finish_line(geometry)))
     document = MapYamlDocument(
         yaml_path=yaml_path,
         image=png_path.name,
@@ -355,6 +365,8 @@ def export_track_geometry(
     dump_map_yaml(document, destination=yaml_path)
     if generation_recipe is None:
         recipe = asdict(spec)
+        if not spec.finish_line:
+            recipe.pop("finish_line")
         recipe["control_points"] = [[float(point.x), float(point.y)] for point in spec.control_points]
         recipe.update({"schema_version": 1, "generator": "map_editor.closed_bspline.v1",
                        "coordinate_frame": "map", "closed": True})
@@ -960,6 +972,11 @@ def _polyline_self_intersects(points: Sequence[Point2D]) -> bool:
 
 
 def _segments_intersect(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D) -> bool:
+    # Nearly collinear disjoint edges can straddle the orientation tolerance.
+    if (max(a1.x, a2.x) < min(b1.x, b2.x) or max(b1.x, b2.x) < min(a1.x, a2.x)
+            or max(a1.y, a2.y) < min(b1.y, b2.y) or max(b1.y, b2.y) < min(a1.y, a2.y)):
+        return False
+
     def orientation(p: Point2D, q: Point2D, r: Point2D) -> int:
         val = (q.y - p.y) * (r.x - q.x) - (q.x - p.x) * (r.y - q.y)
         if abs(val) < EPSILON:

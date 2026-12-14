@@ -112,7 +112,7 @@ def export_walls_csv(walls: Sequence[Sequence[Point2D]], destination: Path, *, c
     """Write wall polylines to CSV with columns wall_id,vertex_id,x,y."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
+        writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["wall_id", "vertex_id", "x", "y"])
         for wall_id, wall in enumerate(walls):
             points = list(wall)
@@ -120,7 +120,7 @@ def export_walls_csv(walls: Sequence[Sequence[Point2D]], destination: Path, *, c
                 points.append(Point2D(points[0].x, points[0].y))
             writer.writerow([wall_id, "BEGIN", "NaN", "NaN"])
             for vertex_id, point in enumerate(points):
-                writer.writerow([wall_id, vertex_id, f"{point.x:.6f}", f"{point.y:.6f}"])
+                writer.writerow([wall_id, vertex_id, float(point.x), float(point.y)])
             writer.writerow([wall_id, "END", "NaN", "NaN"])
 
 

@@ -11,6 +11,7 @@ import tempfile
 from time import perf_counter
 import numpy as np
 from map_editor.services import characteristics
+from map_editor.services.alignment import align_profile
 from map_editor.geometry import GeometryError,GeometrySequence,Maneuver
 from map_editor.geometry.measurement import validate_maneuver,position_curvatures
 from map_editor.geometry.technical import TechnicalManeuver,validate_technical
@@ -105,9 +106,9 @@ def _centerline_result(spec,candidate):
     steering=np.arctan((spec.vehicle.lf_m+spec.vehicle.lr_m)*curvature/np.sqrt(1-(spec.vehicle.lr_m*curvature)**2))
     if min(steering)<spec.vehicle.steering_min_rad or max(steering)>spec.vehicle.steering_max_rad:
         raise GeometryError('Geometric steering exceeds saved vehicle bounds')
-    states=tuple(replace(p,x=round(p.x,6),y=round(p.y,6)) for p in source.states)
+    states = source.states
     states=(*states[:-1],replace(states[-1],x=states[0].x,y=states[0].y));source=replace(source,states=states)
-    if self_intersects(source.points,closed=True):raise GeometryError('Quantized centerline self-intersects')
+    if self_intersects(source.points,closed=True):raise GeometryError('Exported centerline self-intersects')
     xy=np.array([(p.x,p.y) for p in states]);edges=np.diff(xy,axis=0)
     previous=np.roll(edges,1,axis=0)
     polygon_winding=float(np.arctan2(previous[:,0]*edges[:,1]-previous[:,1]*edges[:,0],(previous*edges).sum(axis=1)).sum())
@@ -159,7 +160,7 @@ def _centerline_result(spec,candidate):
     score=float(sum(distances)/max(1,len(distances))+repetition-.03*stats['curvature_reversals_per_100m']-.01*min(stats['symmetry_error_m'],30.))
     validation=dict(maximum_curvature_rate_inv_m2=rate,minimum_source_radius_m=float(1/peak),
         geometric_steering_range_rad=[float(min(steering)),float(max(steering))],geometric_steering_within_bounds=True,
-        csv_coordinate_precision_m=1e-6,source_curve_length_m=source.length_m,polygon_winding_rad=polygon_winding,
+        csv_coordinate_precision_m=0.0,source_curve_length_m=source.length_m,polygon_winding_rad=polygon_winding,
         continuity_residuals=list(source.joints),lap_seam=dict(requested_offset_m=spec.seam_offset_m,actual_csv_offset_m=float(s[seam])),
         centerline_objective_evaluation=evaluation,physical_drivability='unassessed')
     return CenterlineResult(sampled,candidate.items,annotations,stats,validation,candidate.solution,score,
@@ -222,6 +223,7 @@ def _finish_corridor(spec,result,journal,profile):
         selection_policy='centerline objectives first; width validation cannot change the winner',
         evaluation_metadata_only=True,policy_observations_changed=False,integration=dict(status='not_run',reason='offline_geometry_scope'),
         evaluation_csv=spec.track_id+'_evaluation.csv',width_profile_origin='exported centerline seam')
+    align_profile(geometry, metadata)
     validate_extended_metadata(metadata)
     return PreparedExtended(settings,geometry,metadata,sampled,result.items,stats,raster)
 

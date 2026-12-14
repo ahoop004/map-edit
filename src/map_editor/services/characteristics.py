@@ -8,6 +8,7 @@ import tempfile
 
 import numpy as np
 
+from .alignment import document_alignment, validate_partition
 from .technical_analysis import read_centerline, resample, wall_measurements
 from .track_characterization import ALGORITHM, SCHEMA, Thresholds, characterize
 from .yaml_serializer import load_map_yaml
@@ -35,6 +36,7 @@ class Source:
     points: np.ndarray
     walls: Path
     checksum: str
+    closed: bool
 
 
 def source_geometry(path, document=None):
@@ -50,16 +52,25 @@ def source_geometry(path, document=None):
         points = read_centerline(center)
     else:
         raise ValueError("No centerline")
-    if len(points) < 4 or not np.isfinite(points).all() or len(np.unique(points, axis=0)) < 4:
-        raise ValueError("Need four distinct finite centerline points")
-    if np.linalg.matrix_rank(points-points[0]) < 2:
-        raise ValueError("Collinear centerline")
+    if document.annotations.start_finish_line is not None or document.extra_fields.get("closed") is False:
+        alignment = document_alignment(document, points)
+        if not np.array_equal(points, alignment.points):
+            raise ValueError("Align the saved centerline to the finish line before characterization")
+        closed = alignment.closed
+    else:
+        # Geometry-only drafts have no gate until the editor places one.
+        closed = True
+    if closed and (len(points) < 4 or not np.isfinite(points).all()
+                   or np.linalg.matrix_rank(points-points[0]) < 2):
+        raise ValueError("Invalid closed centerline")
+    if nodes and center.is_file() and not np.array_equal(points, read_centerline(center)):
+        raise ValueError("CSV and YAML centerlines differ. Re-export the bundle.")
     m = document.metadata
     frame = np.array([m.resolution, m.origin_x, m.origin_y, m.origin_theta], dtype="<f8")
     digest = hashlib.sha256(frame.tobytes()+points.astype("<f8").tobytes())
     if walls.is_file():
         digest.update(walls.read_bytes())
-    return Source(path, points, walls, digest.hexdigest())
+    return Source(path, points, walls, digest.hexdigest(), closed)
 
 
 def summary(data):
@@ -68,7 +79,8 @@ def summary(data):
     width = ("unavailable" if w["mean"] is None else
              "{mean:.2f} ± {std:.2f} m (range {min:.2f}–{max:.2f} m)".format(**w))
     radius = g["minimum_radius_m"]
-    return (f"Lap {g['length_m']:.2f} m\nWidth {width}\n"
+    label = "Lap" if data["closed"] else "Open track length"
+    return (f"{label} {g['length_m']:.2f} m\nWidth {width}\n"
             f"Mean |κ| {g['mean_abs_curvature_inv_m']:.3f}, peak {g['peak_abs_curvature_inv_m']:.3f}, "
             f"RMS {g['rms_curvature_inv_m']:.3f} m⁻¹\n"
             f"Minimum radius {f'{radius:.2f} m' if radius else 'unavailable'}\n"
@@ -93,7 +105,7 @@ def render(data):
         lines.append(f"{s['id']:13} {s['type']:12} {s['start_m']:8.2f} {s['end_m']:8.2f}"
                      f"{s['length_m']:10.2f} {s['severity']:10.3f}   {'/'.join(s['directions'])}"
                      + (" *" if s["crosses_seam"] else ""))
-    return "\n".join(lines)+"\n"
+    return "\n".join(line.rstrip() for line in lines)+"\n"
 
 
 def inspect_reports(source, parameters=Thresholds()):
@@ -112,6 +124,7 @@ def inspect_reports(source, parameters=Thresholds()):
         digest = data.pop("result_sha256")
         if digest != _digest(_encode(data).encode()) or human.read_text(encoding="utf-8") != render(data):
             return "Invalid", None
+        validate_partition(data)
         data["result_sha256"] = digest
         return "Current", data
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
@@ -120,13 +133,13 @@ def inspect_reports(source, parameters=Thresholds()):
 
 def generate(source, parameters=Thresholds()):
     widths = []
-    if source.walls.is_file():
+    if source.closed and source.walls.is_file():
         try:
             measured = wall_measurements(source.points, source.walls, parameters.width_spacing_m)
             widths = measured.get("normal_ray_corridor_width_m", {}).get("values", [])
         except (ValueError, TypeError, KeyError, csv.Error, FloatingPointError):
             pass  # malformed optional contours cannot supply a width
-    data = characterize(source.points, source.path.stem, source.checksum, widths, parameters)
+    data = characterize(source.points, source.path.stem, source.checksum, widths, parameters, closed=source.closed)
     data["result_sha256"] = _digest(_encode(data).encode())
     machine, human = report_paths(source.path)
     with tempfile.TemporaryDirectory(dir=machine.parent) as tmp:
@@ -150,6 +163,8 @@ def replay_inventory(path, replay_dir):
 
 def overlay_paths(source, data):
     """Use the same arc grid on the original, unsmoothed map coordinates."""
+    if not source.closed:
+        return [(data["segments"][0]["type"], source.points)]
     xy, step, _ = resample(source.points, data["parameters"]["spacing_m"])
     paths = []
     for segment in data["segments"]:

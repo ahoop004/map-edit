@@ -13,6 +13,7 @@ import tempfile
 
 import numpy as np
 from map_editor.services import characteristics
+from map_editor.services.alignment import align_profile
 from map_editor.exporters.centerline import CenterlineSample
 from map_editor.geometry import GeometryError, Maneuver
 from map_editor.geometry.measurement import position_curvatures, validate_maneuver
@@ -88,12 +89,11 @@ def _prepare_candidate(spec, assembly, journal):
         padding=spec.padding_m, frame=assembly.frame, vehicle=spec.vehicle, random_seed=spec.seed,
         dataset_id=spec.dataset_id, limits=spec.limits)
     settings, geometry, metadata, source = prepare_parametric_track(native)
-    states = tuple(replace(s, x=float(f"{s.x:.6f}"), y=float(f"{s.y:.6f}")) for s in source.states)
+    states = source.states
     states = (*states[:-1], replace(states[-1], x=states[0].x, y=states[0].y))
     source = replace(source, states=tuple(states))
-    geometry.walls = [[Point2D(float(f"{p.x:.6f}"), float(f"{p.y:.6f}")) for p in wall] for wall in geometry.walls]
     if self_intersects(source.points, closed=True) or any(self_intersects(w, closed=True) for w in geometry.walls):
-        raise GeometryError("Exported CSV geometry intersects after coordinate quantization")
+        raise GeometryError("Exported CSV geometry intersects")
     gap = minimum_boundary_separation(*geometry.walls, closed=True)
     usable = gap-2*spec.limits.footprint_margin_m
     raster_bound = usable-4*math.sqrt(2)*spec.resolution_m_per_pixel
@@ -158,7 +158,7 @@ def _prepare_candidate(spec, assembly, journal):
         exported_raster_usable_width_bound_m=raster_bound,
         exported_raster_footprint=validate_raster_footprint(sampled,(*raster,spec.resolution_m_per_pixel),
                                                           spec.vehicle,spec.limits.footprint_margin_m),
-        csv_coordinate_precision_m=1e-6)
+        csv_coordinate_precision_m=0.0)
     validation["feasibility_advisory"] = (feasibility_advisory(sampled,spec.vehicle,speed_m_s=spec.speed_assumption_m_s)
         if spec.speed_assumption_m_s is not None else {"status":"not_requested","physical_drivability":"unassessed"})
     stats=composite_statistics(spec,metadata,sampled,internal)
@@ -195,6 +195,7 @@ def _prepare_candidate(spec, assembly, journal):
                       actual_csv_offset_m=offset,snapped_to_retained_vertex=True),
         validation_report=f"{spec.track_id}_validation.json",evaluation_csv=f"{spec.track_id}_evaluation.csv",
         evaluation_metadata_only=True,policy_observations_changed=False)
+    align_profile(geometry, metadata)
     validate_composite_metadata(metadata)
     return PreparedComposite(settings,geometry,metadata,sampled,assembly,stats)
 

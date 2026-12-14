@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import numpy as np
 from map_editor.services import characteristics
+from map_editor.services.alignment import align_profile
 from map_editor.geometry import GeometryError
 from map_editor.geometry.measurement import position_curvatures
 from map_editor.geometry.technical import TechnicalManeuver, validate_technical
@@ -109,17 +110,16 @@ def prepare_candidate(spec,candidate):
     steering=np.arctan((spec.vehicle.lf_m+spec.vehicle.lr_m)*np.array([s.curvature for s in source.states]))
     if steering.min()<spec.vehicle.steering_min_rad or steering.max()>spec.vehicle.steering_max_rad:
         raise GeometryError('Required geometric steering exceeds the actual vehicle snapshot bounds')
-    states=tuple(replace(s,x=round(s.x,6),y=round(s.y,6)) for s in source.states)
+    states = source.states
     states=(*states[:-1],replace(states[-1],x=states[0].x,y=states[0].y))
     source=replace(source,states=states)
-    geometry.walls=[[Point2D(round(p.x,6),round(p.y,6)) for p in wall] for wall in geometry.walls]
     if self_intersects(source.points,closed=True) or any(self_intersects(w,closed=True) for w in geometry.walls):
-        raise GeometryError('Quantized technical centerline/wall intersection')
+        raise GeometryError('Exported technical centerline/wall intersection')
     gap=minimum_boundary_separation(*geometry.walls,closed=True)
     usable=gap-2*spec.limits.footprint_margin_m
     raster_bound=usable-4*math.sqrt(2)*spec.resolution_m_per_pixel
     if raster_bound<spec.limits.minimum_usable_width_m:
-        raise GeometryError('Quantized technical corridor width failure')
+        raise GeometryError('Exported technical corridor width failure')
     s=np.r_[0.,np.cumsum(np.linalg.norm(np.diff([(p.x,p.y) for p in states],axis=0),axis=1))]
     lap=float(s[-1]);requested_seam=spec.seam_offset_m%source.length_m
     index=min(range(len(states)-1),key=lambda i:min(abs(states[i].s-requested_seam),source.length_m-abs(states[i].s-requested_seam)))
@@ -150,7 +150,7 @@ def prepare_candidate(spec,candidate):
     validation.update(exported_global_boundary_separation_m=gap,exported_usable_width_m=usable,
         geometric_steering_range_rad=[float(steering.min()),float(steering.max())],
         geometric_steering_within_vehicle_bounds=True,
-        exported_raster_usable_width_bound_m=raster_bound,csv_coordinate_precision_m=1e-6,
+        exported_raster_usable_width_bound_m=raster_bound,csv_coordinate_precision_m=0.0,
         exported_raster_footprint=validate_raster_footprint(sampled,(*raster,spec.resolution_m_per_pixel),spec.vehicle,spec.limits.footprint_margin_m),
         feasibility_advisory=dict(status='not_requested',physical_drivability='unassessed'))
     identity=dict(generator=GENERATOR_VERSION,layout_version=spec.layout_version,configuration_sha256=spec.configuration_id,
@@ -167,6 +167,7 @@ def prepare_candidate(spec,candidate):
         evaluation_metadata_only=True,policy_observations_changed=False,
         lap_seam=dict(requested_offset_m=spec.seam_offset_m,actual_csv_offset_m=float(s[index])),
         evaluation_csv=spec.track_id+'_evaluation.csv')
+    align_profile(geometry, metadata)
     validate_technical_metadata(metadata)
     return PreparedTechnical(settings,geometry,metadata,sampled,stats,candidate.items)
 

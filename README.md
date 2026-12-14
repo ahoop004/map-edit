@@ -11,11 +11,48 @@ A PySide6 desktop tool for inspecting and editing ROS map bundles used in F1TENT
 - Diagnostics dock summarises metadata warnings and can highlight issues on the map.
 - Centerline editor for managing polyline waypoints with smoothing helpers.
 - Export centerline CSV and raster (PGM) artifacts for ROS toolchains.
-- CLI helper `scripts/export_centerline.py` to resample/export waypoints from a map YAML into CSV.
+- CLI helper `scripts/export_centerline.py` to export aligned waypoints from a map YAML into CSV.
 - Occupancy-derived tooling: extract wall contours, auto-generate centerlines, and save walls to CSV.
 - YAML save workflow with automatic backups to keep prior revisions safe.
 - Paper-inspired rounded L circuit preset and seeded track collections, with
   replayable recipes, measured geometry, and curvature/width profiles.
+
+## Longitudinal coordinates
+
+On closed tracks, the first point is the forward intersection of the finite
+finish segment and the centerline. The editor inserts a point on the crossed
+edge when needed and rotates the vertices without reversing them. The gate,
+spawn poses and walls remain fixed. Arc length increases in metres in vertex
+order and includes the closing edge once. CSV and YAML use the same float64
+coordinates. When importing a map without YAML nodes, the CSV defines the path.
+A conflicting pair of paths requires reconciliation before batch export.
+
+Characterization samples periodically from zero with zero-phase smoothing.
+Intervals use `[start, end)`. The interval owning zero comes first. A wrapping
+interval covers `[start, L) ∪ [0, end)` and has length `(L - start) + end`.
+Generated maneuver IDs remain tied to the physical design. Open straights
+such as line2 start at the first vertex, omit the closing edge and include the
+final endpoint. Set `closed: false` in the YAML to declare an open path.
+Open characterization currently supports straight paths only.
+
+To synchronize geometry in place and regenerate both reports, run
+
+```sh
+python3 scripts/characterize_tracks.py ../marl_race/maps -r --align
+python3 scripts/characterize_tracks.py ../marl_race/maps_generated -r --align
+```
+
+Without `--align`, the command leaves geometry alone and rejects misaligned
+tracks. A recursive run at the runtime distribution root refreshes the manifest
+and SHA256SUMS after successful characterization. To repeat the
+[before-and-after audit](reports/map_alignment.md), run
+
+```sh
+python3 scripts/audit_map_alignment.py ../marl_race --baseline 3b1778a52cf5e5f899223c0adfa37b705a43ad45
+```
+
+The audit reads the original paths from Git, loads the current bundles through
+the simulator and reruns alignment and report generation to check idempotence.
 
 See the [Phase 0 compatibility audit](docs/phase0_compatibility.md) for generation
 commands, simulator integration, occupancy choices, validation limits and profiling.

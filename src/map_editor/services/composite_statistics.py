@@ -16,10 +16,7 @@ def _rounded(value, places):
 
 
 def contains(interval, s):
-    # Use the exported profile's nanometer arc precision for boundary ties.
-    # Rotating/re-summing a lap can otherwise move a shared endpoint by one ULP.
-    s = round(s, 9)
-    start, end = round(interval["s_start_m"], 9), round(interval["s_end_m"], 9)
+    start, end = interval["s_start_m"], interval["s_end_m"]
     return (s >= start or s < end) if interval["wraps_seam"] else start <= s < end
 
 

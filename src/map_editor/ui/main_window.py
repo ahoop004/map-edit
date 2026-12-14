@@ -39,7 +39,8 @@ from map_editor.constants import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
 )
-from map_editor.exporters.centerline import export_centerline_csv, resample_centerline
+from map_editor.exporters.centerline import export_centerline_csv
+from map_editor.services.alignment import document_alignment
 from map_editor.exporters.image import export_png_as_pgm
 from map_editor.models.annotations import (
     LineSegment,
@@ -374,13 +375,14 @@ class MainWindow(QMainWindow):
 
         try:
             saved_path = self._bundle_loader.save_bundle(bundle)
-        except (OSError, MapYamlError) as exc:
+        except (OSError, MapYamlError, ValueError) as exc:
             QMessageBox.critical(self, "Failed to save map", str(exc))
             return False
 
         self._current_bundle = bundle
         regenerate = self._geometry_changed() and any(
             file.exists() for file in characteristics.report_paths(saved_path))
+        self._map_viewer.update_annotations(bundle.annotations)
         self._current_map = saved_path
         self._saved_bundle = deepcopy(bundle)
         self._update_modified_state()
@@ -821,10 +823,11 @@ class MainWindow(QMainWindow):
         if not self._current_bundle or not self._current_bundle.annotations.centerline:
             QMessageBox.information(self, "No centerline", "Create a centerline before exporting.")
             return
-        samples = resample_centerline(
-            self._current_bundle.annotations.centerline,
-            self._centerline_spacing,
-        )
+        try:
+            samples = list(document_alignment(self._current_bundle).samples())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cannot export centerline", str(exc))
+            return
         if not samples:
             QMessageBox.warning(self, "Centerline too short", "Not enough points to export.")
             return
@@ -840,6 +843,9 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage("Centerline CSV creation cancelled.")
                 return
         try:
+            if self._current_bundle.yaml_path and self._geometry_changed():
+                if not self._save_map_bundle():
+                    return
             export_centerline_csv(samples, target)
         except OSError as exc:
             QMessageBox.critical(self, "Centerline CSV failed", str(exc))
@@ -898,6 +904,10 @@ class MainWindow(QMainWindow):
         yaml_target: Path | None = None
 
         try:
+            if bundle.annotations.centerline:
+                if not bundle.annotations.start_finish_line:
+                    raise MapYamlError("Place a finish line before exporting a track")
+                document_alignment(bundle)
             with show_busy_dialog(self, "Exporting bundle assets…", minimum_duration=0) as progress:
                 progress.setLabelText("Copying map image…")
                 QApplication.processEvents()
@@ -934,22 +944,8 @@ class MainWindow(QMainWindow):
                 if bundle.annotations.centerline:
                     progress.setLabelText("Exporting centerline CSV…")
                     QApplication.processEvents()
-                    samples = run_in_thread(
-                        lambda: resample_centerline(
-                            bundle.annotations.centerline,
-                            self._centerline_spacing,
-                        ),
-                        parent=self,
-                    )
-                    if samples:
-                        centerline_target = destination / f"{stem}_centerline.csv"
-                        run_in_thread(
-                            lambda: export_centerline_csv(samples, centerline_target),
-                            parent=self,
-                        )
-                        exported.append(centerline_target.name)
-                    else:
-                        skipped.append("centerline too short to export")
+                    centerline_target = destination / f"{stem}_centerline.csv"
+                    exported.append(centerline_target.name)
                 else:
                     skipped.append("no centerline defined")
 
@@ -968,14 +964,14 @@ class MainWindow(QMainWindow):
                     exported.append(walls_target.name)
                 else:
                     skipped.append("no walls detected")
-                if len(bundle.annotations.centerline) >= 4:
+                if len(bundle.annotations.centerline) >= 2:
                     try:
                         run_in_thread(lambda: characteristics.generate(
-                            characteristics.source_geometry(yaml_target, bundle)), parent=self)
+                            characteristics.source_geometry(yaml_target)), parent=self)
                         exported.extend(p.name for p in characteristics.report_paths(yaml_target))
                     except (ValueError, ArithmeticError) as exc:
                         skipped.append(f"characteristics ({exc})")
-        except (OSError, MapYamlError, WallExtractionError) as exc:
+        except (OSError, ValueError, MapYamlError, WallExtractionError) as exc:
             if show_result:
                 QMessageBox.critical(self, "Export failed", str(exc))
             return None
@@ -1024,7 +1020,8 @@ class MainWindow(QMainWindow):
             return False
         def geometry(bundle):
             m = bundle.metadata
-            return (m.resolution, m.origin_x, m.origin_y, m.origin_theta, bundle.annotations.centerline)
+            return (m.resolution, m.origin_x, m.origin_y, m.origin_theta, bundle.annotations.centerline,
+                    bundle.annotations.start_finish_line)
         return geometry(current) != geometry(saved)
 
     def _show_features(self, checked):

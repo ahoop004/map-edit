@@ -4,11 +4,12 @@ import math
 
 import numpy as np
 
+from .alignment import arc_lengths, validate_partition
 from .technical_analysis import periodic_geometry, periodic_runs
 
 FEATURES = ("straight", "sweeper", "hairpin", "chicane", "s_curve", "other")
 SCHEMA = "1.0.0"
-ALGORITHM = "periodic_turns.v1"
+ALGORITHM = "directed_turns.v2"
 
 
 @dataclass(frozen=True)
@@ -155,20 +156,33 @@ def _metrics(k):
                 minimum_radius_m=1/peak if peak else None)
 
 
-def characterize(points, map_id, checksum, widths=(), parameters=Thresholds()):
+def characterize(points, map_id, checksum, widths=(), parameters=Thresholds(), *, closed=True):
     p = parameters
     if (not all(math.isfinite(v) and v >= 0 for v in asdict(p).values())
             or not p.width_spacing_m or not p.sweeper_min_radius_m or not 0 < p.peak_fraction <= 1):
         raise ValueError("Invalid measurement parameters")
-    with np.errstate(divide="raise", invalid="raise"):
-        _, step, lap, _, turns, _, k = periodic_geometry(points, p.sigma_m, p.spacing_m)
+    if closed:
+        with np.errstate(divide="raise", invalid="raise"):
+            _, step, lap, _, turns, _, k = periodic_geometry(points, p.sigma_m, p.spacing_m)
+        runs = list(_partition(k, turns, step, p))
+        if runs[-1][1][-1] < runs[-1][1][0]:
+            runs.insert(0, runs.pop())
+    else:
+        lap = float(arc_lengths(points, False)[-1])
+        if not math.isclose(lap, np.linalg.norm(points[-1]-points[0]), abs_tol=1e-10, rel_tol=1e-13):
+            raise ValueError("Open characterization requires a straight without backtracking")
+        count = max(1, math.ceil(lap/p.spacing_m))
+        step = lap/count
+        turns = k = np.zeros(count)
+        runs = [("straight" if lap >= p.straight_min_m else "other", np.arange(count), [])]
     segments = []
-    for i, (kind, run, directions) in enumerate(_partition(k, turns, step, p)):
-        end = int(run[-1])+1
+    for i, (kind, run, directions) in enumerate(runs):
+        start = float(run[0]*step)
+        end = lap if run[-1]+1 == len(k) else float((run[-1]+1)*step)
+        wraps = bool(run[-1] < run[0])
         segments.append(dict(
-            id=f"segment_{i+1:04d}", type=kind, start_m=float(run[0]*step),
-            end_m=lap if end == len(k) else end*step, length_m=len(run)*step,
-            crosses_seam=bool(run[-1] < run[0]), directions=directions,
+            id=f"segment_{i+1:04d}", type=kind, start_m=start, end_m=end,
+            length_m=(lap-start)+end if wraps else end-start, crosses_seam=wraps, directions=directions,
             **_metrics(k[run]), heading_change_rad=float(turns[run].sum()),
             absolute_heading_change_rad=float(abs(turns[run]).sum()),
             severity=float(np.sqrt(np.mean(k[run]**2)))))
@@ -186,15 +200,17 @@ def characterize(points, map_id, checksum, widths=(), parameters=Thresholds()):
             mean_severity=sum(s["severity"] for s in items)/len(items) if items else None,
             max_severity=max((s["severity"] for s in items), default=None),
             **{d: sum(s["directions"].count(d) for s in items) for d in ("left", "right")})
-    transitions = sum(s["type"] != segments[i-1]["type"] for i, s in enumerate(segments))
+    transitions = sum(s["type"] != segments[i-1]["type"] for i, s in enumerate(segments) if closed or i)
     metrics = dict(length_m=lap, **_metrics(k), rms_curvature_inv_m=float(np.sqrt(np.mean(k*k))),
                    absolute_heading_change_rad=float(abs(turns).sum()),
-                   curvature_variation_inv_m2=float(abs(np.roll(k, 1)-k).sum()/lap),
+                   curvature_variation_inv_m2=float(abs(np.diff(k, prepend=k[-1] if closed else k[0])).sum()/lap),
                    transitions_per_100_m=100*transitions/lap,
                    width_m={key: float(fn(widths)) if len(widths) else None
                             for key, fn in zip(("min","max","mean","std"), (np.min,np.max,np.mean,np.std))},
                    width_samples=len(widths))
-    return dict(map_id=map_id, schema_version=SCHEMA, algorithm_version=ALGORITHM,
+    result = dict(map_id=map_id, closed=closed, schema_version=SCHEMA, algorithm_version=ALGORITHM,
                 source_geometry_sha256=checksum, parameters=asdict(p),
                 severity_definition="RMS signed curvature (1/m) over uniform source arc-length samples",
                 global_metrics=metrics, features=features, segments=segments)
+    validate_partition(result)
+    return result

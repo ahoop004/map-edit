@@ -1,7 +1,7 @@
 """Offline long-track and width-pair requests, publication and partial manifests."""
 from dataclasses import replace
 from copy import deepcopy
-import csv
+from map_editor.exporters.centerline import write_centerline
 import hashlib
 import io
 import json
@@ -131,9 +131,8 @@ def generate_extended_pilot(specs,output_dir,*,profile_path=None,progress=None):
             identity=prepared.metadata['provenance']['identity'];fingerprint=identity['centerline_fingerprint']
             if fingerprint in seen and (spec.matched_group is None or seen[fingerprint]!=spec.matched_group):
                 raise ExtendedGenerationError('Duplicate centerline outside an explicitly matched width pair',prepared.metadata['provenance']['layout_attempts'])
-            buffer=io.StringIO(newline='');writer=csv.writer(buffer)
-            writer.writerow(['x','y','theta','velocity'])
-            writer.writerows([f'{p.x:.6f}',f'{p.y:.6f}',f'{p.theta:.6f}',''] for p in prepared.geometry.samples)
+            buffer=io.StringIO(newline='')
+            write_centerline(prepared.geometry.samples, buffer)
             center_hash=hashlib.sha256(buffer.getvalue().encode()).hexdigest()
             if spec.matched_group in pairs:
                 first=pairs[spec.matched_group]

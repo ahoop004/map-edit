@@ -76,8 +76,8 @@ def variable_boundaries(sampled,left,right,maximum_offset_curvature=.95):
     if any(p.curvature*l>=maximum_offset_curvature or -p.curvature*r>=maximum_offset_curvature
            for p,l,r in zip(states,left,right)):
         raise GeometryError('Variable normal offset exceeds its curvature/singularity bound')
-    return [[Point2D(float(round(p.x-math.sin(p.heading)*l,6)),float(round(p.y+math.cos(p.heading)*l,6))) for p,l in zip(states,left)],
-            [Point2D(float(round(p.x+math.sin(p.heading)*r,6)),float(round(p.y-math.cos(p.heading)*r,6))) for p,r in zip(states,right)]]
+    return [[Point2D(float(p.x-math.sin(p.heading)*l),float(p.y+math.cos(p.heading)*l)) for p,l in zip(states,left)],
+            [Point2D(float(p.x+math.sin(p.heading)*r),float(p.y-math.cos(p.heading)*r)) for p,r in zip(states,right)]]
 
 
 def validate_corridor(sampled,walls,widths,vehicle,limits):

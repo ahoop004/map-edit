@@ -15,6 +15,7 @@ import tempfile
 import numpy as np
 
 from map_editor.services import characteristics
+from map_editor.services.alignment import align_profile
 from map_editor.exporters.centerline import CenterlineSample
 from map_editor.geometry import GeometryError
 from map_editor.geometry.measurement import measure, position_curvatures, validate_maneuver
@@ -149,16 +150,13 @@ def prepare_specialist(spec: SpecialistSpec):
         resolution=p["resolution_m_per_pixel"], padding=p["padding_m"], frame=frame, limits=spec.limits,
         vehicle=spec.vehicle, random_seed=spec.seed, dataset_id=spec.dataset_id)
     settings, geometry, metadata, sampled = prepare_parametric_track(parametric)
-    # Phase 2 measures intervals on the actual six-decimal CSV coordinates.
-    rounded_states = tuple(replace(s, x=float(f"{s.x:.6f}"), y=float(f"{s.y:.6f}")) for s in sampled.states)
-    rounded_states = (*rounded_states[:-1], replace(rounded_states[-1], x=rounded_states[0].x, y=rounded_states[0].y))
-    sampled = replace(sampled, states=tuple(rounded_states))
+    states = sampled.states
+    sampled = replace(sampled, states=(*states[:-1], replace(states[-1], x=states[0].x, y=states[0].y)))
     points = sampled.points
     if self_intersects(points, closed=True):
-        raise GeometryError("CSV coordinate quantization introduced a centerline intersection")
-    geometry.walls = [[Point2D(float(f"{q.x:.6f}"), float(f"{q.y:.6f}")) for q in wall] for wall in geometry.walls]
+        raise GeometryError("Exported geometry contains a centerline intersection")
     if any(self_intersects(wall, closed=True) for wall in geometry.walls):
-        raise GeometryError("CSV coordinate quantization introduced a boundary intersection")
+        raise GeometryError("Exported geometry contains a boundary intersection")
     gap = minimum_boundary_separation(*geometry.walls, closed=True)
     if gap-2*spec.limits.footprint_margin_m < spec.limits.minimum_usable_width_m:
         raise GeometryError("Exported wall clearance below the configured minimum")
@@ -175,7 +173,7 @@ def prepare_specialist(spec: SpecialistSpec):
                               thickness_px=1, occupancy_mode="corridor")
     validation["exported_raster_footprint"] = validate_raster_footprint(sampled, (*raster, p["resolution_m_per_pixel"]),
                                                                       spec.vehicle, spec.limits.footprint_margin_m)
-    validation["csv_coordinate_precision_m"] = .000001
+    validation["csv_coordinate_precision_m"] = 0.0
     for annotation, maneuver, (start, end), role in zip(metadata["maneuvers"], maneuvers, sampled.spans, roles):
         annotation.update(periodic_interval(float(distance[start]), float(distance[end]), float(distance[-1])))
         annotation["measured"] = validate_maneuver(maneuver, sampled.states[start:end+1], width_m=p["track_width_m"])
@@ -214,6 +212,7 @@ def prepare_specialist(spec: SpecialistSpec):
         "requested_dimensions": {k: v for k, v in p.items() if k not in {"spacing_m", "resolution_m_per_pixel", "padding_m"}},
         "measured_dimensions": dict(metadata["difficulty"]["indicators"]),
         "categorical_driving_difficulty": "unrated", "physical_drivability": "unassessed"}
+    align_profile(geometry, metadata)
     validate_specialist_metadata(metadata)
     return PreparedSpecialist(settings, geometry, metadata, sampled, stats)
 

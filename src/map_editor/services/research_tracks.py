@@ -10,6 +10,7 @@ import tempfile
 from time import perf_counter
 import numpy as np
 from map_editor.services import characteristics
+from map_editor.services.alignment import align_profile
 from map_editor.geometry import GeometryError
 from map_editor.geometry.corridor import variable_boundaries,validate_corridor,validate_raster_corridor
 from map_editor.geometry.measurement import position_curvatures
@@ -95,6 +96,7 @@ def _finish_research(spec,result,journal,profile):
         selection_policy='centerline objectives first; width validation cannot change the winner',
         evaluation_metadata_only=True,policy_observations_changed=False,integration=dict(status='not_run',reason='offline_geometry_scope'),
         evaluation_csv=spec.track_id+'_evaluation.csv',width_profile_origin='exported centerline seam')
+    align_profile(geometry, metadata)
     validate_research_metadata(metadata)
     return PreparedResearch(settings,geometry,metadata,sampled,result.items,stats,raster)
 

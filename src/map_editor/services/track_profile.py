@@ -66,6 +66,6 @@ def profile_metrics(points: Sequence[Point2D], rows: list[dict[str, float]]) -> 
 
 def export_track_profile(rows: list[dict[str, float]], destination: Path) -> None:
     with destination.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
-        writer.writerows({key: f"{value:.9f}" for key, value in row.items()} for row in rows)
+        writer.writerows(rows)

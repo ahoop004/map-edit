@@ -74,9 +74,12 @@ def export_centerline_csv(samples: Iterable[CenterlineSample], destination: Path
     """Export centerline samples to CSV columns: x,y,theta,velocity."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["x", "y", "theta", "velocity"])
-        for sample in samples:
-            row = [f"{sample.x:.6f}", f"{sample.y:.6f}", f"{sample.theta:.6f}"]
-            row.append("" if sample.velocity is None else f"{sample.velocity:.3f}")
-            writer.writerow(row)
+        write_centerline(samples, handle)
+
+
+def write_centerline(samples, handle):
+    """Python float repr is the shortest decimal that round-trips to binary64."""
+    writer = csv.writer(handle, lineterminator="\n")
+    writer.writerow(["x", "y", "theta", "velocity"])
+    for sample in samples:
+        writer.writerow([float(sample.x), float(sample.y), float(sample.theta), sample.velocity])

@@ -13,6 +13,7 @@ from map_editor.geometry.measurement import MeasurementTolerances, position_curv
 from map_editor.geometry.validation import (
     GeometryLimits, VehicleProfile, feasibility_advisory, validate_geometry, validate_raster_footprint,
 )
+from map_editor.services.alignment import align_profile
 from map_editor.services.geometry_metadata import build_geometry_metadata, validate_geometry_metadata
 from map_editor.services.procedural_track import (
     TrackGeometry, TrackSpec, _rasterize_walls, _validate_corridor_raster, _validate_spec, export_track_geometry,
@@ -127,6 +128,7 @@ def prepare_parametric_track(spec: ParametricTrackSpec):
         requested=dict(m.requested),measured=measured[i],
         difficulty={"label":"unrated","indicators":{"absolute_heading_change_rad":measured[i]["absolute_heading_change_rad"]}})
         for i,(m,(start,end)) in enumerate(zip(sampled.maneuvers,sampled.spans))]
+    align_profile(geometry, metadata)
     validate_geometry_metadata(metadata)
     return proxy,geometry,metadata,sampled
 
