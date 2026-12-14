@@ -55,16 +55,22 @@ def classification_delta(before, after, offset):
 
 
 def runtime(path, source, finish, distances):
+    from env.centerline_state import CenterlineRuntimeState
     from utils.map_loader import MapLoader
     from utils.centerline import prepare_centerline_geometry, project_to_centerline
 
     loaded = MapLoader().load(dict(map_dir=str(path.parent), map_yaml=path.name))
-    geo = prepare_centerline_geometry(loaded.centerline)
+    state = CenterlineRuntimeState()
+    state.set_centerline(loaded.centerline)
+    geo = prepare_centerline_geometry(state.points)
+    check(all(array.dtype == np.float64 for array in (
+        loaded.centerline, state.points, geo.points, geo.segment_vectors,
+        geo.segment_lengths, geo.arc_lengths)), "Runtime lost float64 precision")
     check(geo.closed == source.closed and len(geo.arc_lengths) == len(distances), "Runtime topology differs")
-    check(np.array_equal(geo.points, source.points.astype(np.float32)), "Runtime points differ")
+    check(np.array_equal(geo.points, source.points), "Runtime points differ")
     zero = project_to_centerline(geo, source.points[0], 0.).arc_length
     check(zero == 0, "Runtime origin does not project to zero")
-    xy = geo.points.astype(float)
+    xy = geo.points
     hit = align_centerline(xy, finish, closed=geo.closed)
     if geo.closed:
         point = hit.points[0]
@@ -73,6 +79,9 @@ def runtime(path, source, finish, distances):
     projected = project_to_centerline(geo, point, 0.).arc_length
     if geo.closed and projected > geo.total_length/2:
         projected -= geo.total_length
+    expected = 0. if geo.closed else hit.finish_s
+    check(abs(projected-expected) <= 1e-10, "Runtime finish projection differs")
+    check(max(abs(geo.arc_lengths-distances)) <= 1e-10, "Runtime arc lengths differ")
     return dict(runtime_length_delta_m=geo.total_length-distances[-1],
                 runtime_max_arc_error_m=max(abs(geo.arc_lengths-distances)),
                 runtime_origin_s_m=zero, runtime_finish_s_m=projected,
@@ -176,7 +185,7 @@ def write_audit(folder, rows, revision):
              "Closed tracks begin at the forward finite gate crossing. Open tracks begin at their first vertex. "
              "Distances increase in travel order. Intervals include their start and exclude their end, except for the final open endpoint. "
              "A wrapping interval owns zero and is listed first. Width and curvature use the canonical float64 arc grid.",
-             "", "Blank YAML deviations mean the bundle uses only CSV. Runtime differences include float32 input conversion and accumulation. "
+             "", "Blank YAML deviations mean the bundle uses only CSV. Runtime checks require float64 from CSV loading through environment storage and projection. "
              "Runtime finish positions on loops are signed offsets modulo lap length. Open alignment error measures physical finish displacement.",
              "", "Feature entries give count and percentage. Changes compare interval overlap at the same physical positions, after removing the old origin offset.", ""]
     passed = [r for r in rows if r["status"] == "PASS"]
@@ -195,8 +204,8 @@ def write_audit(folder, rows, revision):
                 ("Segment coverage", "coverage_error_m"),
                 ("Runtime gate alignment", "runtime_gate_error_m"),
                 ("Runtime cumulative distance", "runtime_max_arc_error_m"))],
-            "", "The simulator loader converts CSV coordinates to float32. Its projection utility also accumulates segment lengths in float32. "
-            "Use float64 for both and for projection fractions when exact segment membership matters. Keep observation conversion separate.",
+            "", "Runtime cumulative distance compares every vertex with the exported float64 geometry. "
+            "Observation conversion happens separately from projection.",
             "", "## Verification", "",
             "The baseline CSV defines the original runtime polyline. The audit compares the old and new piecewise linear paths at the combined knots "
             "after shifting by the crossing distance. Each pair of intervening spans is linear, so the endpoint maximum bounds the entire span. "
