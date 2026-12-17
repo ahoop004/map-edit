@@ -121,7 +121,7 @@ def build(root, name):
     return paths, intervals
 
 
-def export(directory, name, paths, intervals):
+def export(directory, name, paths, intervals, *, advanced=False, grid_offset=0.48):
     center, inner, outer = paths
     walls = [[Point2D(*p) for p in wall] for wall in (outer, inner)]
     resolution = 0.065
@@ -154,7 +154,7 @@ def export(directory, name, paths, intervals):
     spawns = []
     for k in range(10):
         i = np.searchsorted(s, s[-1] - 9 + 1.6 * (k // 2))
-        pos = center[i] + (-0.48 if k % 2 else 0.48) * np.array(
+        pos = center[i] + (-grid_offset if k % 2 else grid_offset) * np.array(
             [-np.sin(yaw[i]), np.cos(yaw[i])]
         )
         if not road.contains(Point(pos).buffer(0.35)):
@@ -178,7 +178,7 @@ def export(directory, name, paths, intervals):
         json.dumps(intervals, indent=2) + "\n"
     )
     source = characteristics.source_geometry(path)
-    difficulty.generate(source, characteristics.generate(source))
+    difficulty.generate(source, characteristics.generate(source), advanced=advanced)
 
 
 def main():

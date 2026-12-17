@@ -116,9 +116,9 @@ def motif(tag, rng, t):
     raise ValueError(tag)
 
 
-def circuit(tag, rng, t, width):
-    n, elements = motif(tag, rng, t)
-    spacing = 0.085 if tag in ("sweeper", "composite") else 0.1
+def circuit(tag, rng, t, width, *, design=None):
+    n, elements = design if design is not None else motif(tag, rng, t)
+    spacing = 0.085 if design or tag in ("sweeper", "composite") else 0.1
     edges = []
     heading = 0.0
     for part in elements:
@@ -128,7 +128,9 @@ def circuit(tag, rng, t, width):
             # Integrate midpoint tangents with uniform heading steps and varying radius.
             count = int(np.ceil(abs(angle) * radius / 0.065))
             u = (np.arange(count) + 0.5) / count
-            if shape == "double_apex":
+            if shape == "triple_apex":
+                radius = radius * (1 + 1.45 * np.cos(3 * np.pi * u) ** 2)
+            elif shape == "double_apex":
                 radius = radius * (1 + 0.95 * np.cos(2 * np.pi * u) ** 2)
             elif shape != "arc":
                 radius = radius * (

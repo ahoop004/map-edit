@@ -29,7 +29,7 @@ def check(path, reference):
     assert abs(data["difficulty"]["overall"] - profile["difficulty"].mean()) < 1e-6
     assert np.isfinite(profile["width_m"]).all()
     s = profile["s_m"]
-    for tag in difficulty.TAGS:
+    for tag in data["annotation_types"]:
         mask = np.zeros(len(s), bool)
         for a in data["annotations"]:
             if a["type"] != tag:

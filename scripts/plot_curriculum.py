@@ -19,22 +19,44 @@ def main():
     args = parser.parse_args()
     with (args.root / "curriculum.csv").open() as f:
         rows = list(csv.DictReader(f))
-    with PdfPages(args.root / "atlas.pdf") as pdf:
-        for page, groups in enumerate(
-            [SERIES[:6], SERIES[6:12], SERIES[12:17], SERIES[17:]], 1
+    advanced = "round" in rows[0]
+    if advanced:
+        pages = []
+        for key, title in zip(
+            ["2A", "2B", "2C", "2D", "2E", "2F"],
+            [
+                "Transitions",
+                "Corner shape",
+                "Width and racing",
+                "Maneuver pairs",
+                "Advanced composites",
+                "Advanced F110 circuits",
+            ],
         ):
+            tags = list(dict.fromkeys(r["series"] for r in rows if r["round"] == key))
+            length = 5 if key in ("2A", "2D") else 6
+            for j in range(0, len(tags), length):
+                pages.append((key + "   /   " + title, tags[j : j + length]))
+    else:
+        pages = list(
+            zip(
+                [
+                    "Corner shape and transitions",
+                    "Speed and steering",
+                    "Maneuvers",
+                    "Composites and F110 circuits",
+                ],
+                [SERIES[:6], SERIES[6:12], SERIES[12:17], SERIES[17:]],
+            )
+        )
+    with PdfPages(args.root / "atlas.pdf") as pdf:
+        for page, (title, groups) in enumerate(pages, 1):
             fig = Figure(figsize=(13, 11), dpi=145)
-            title = [
-                "Corner shape and transitions",
-                "Speed and steering",
-                "Maneuvers",
-                "Composites and F110 circuits",
-            ][page - 1]
             fig.text(0.04, 0.938, title, color=INK, weight="bold", size=21)
             fig.text(
                 0.96,
                 0.94,
-                f"F110   /   PRACTICE SERIES     {page} OF 4",
+                f"F110   /   PRACTICE SERIES     {page} OF {len(pages)}",
                 ha="right",
                 color=MUTED,
                 weight="bold",
@@ -55,6 +77,13 @@ def main():
                 top = 0.875 - height * i
                 tag = group[0]["series"]
                 label = tag.replace("_", " ").capitalize().replace("F110", "F110 style")
+                if tag == "advanced_f110":
+                    label = (
+                        "F110 circuits    /    levels "
+                        + group[0]["level"]
+                        + "–"
+                        + group[-1]["level"]
+                    )
                 if tag == "f110":
                     label += "    /    " + group[0]["profile"].replace("_", " × ")
                 fig.text(0.04, top - 0.012, label, color=INK, weight="bold", size=11)
@@ -112,7 +141,7 @@ def main():
                 color=MUTED,
             )
             pdf.savefig(fig, dpi=165)
-            if page == 4:
+            if page == len(pages):
                 fig.savefig(args.root / "circuits.png")
 
 

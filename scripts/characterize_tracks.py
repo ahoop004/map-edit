@@ -19,10 +19,12 @@ def main():
     parser.add_argument("-r", "--recursive", action="store_true")
     parser.add_argument("--align", action="store_true", help="Align CSV and YAML to the finish before measuring")
     parser.add_argument("--difficulty", action="store_true", help="Write difficulty JSON, CSV and annotated PNG (requires dev dependencies)")
+    parser.add_argument("--advanced", action="store_true", help="Include difficulty and advanced closed-track annotations")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--refresh", action="store_true", help="Also replace outdated or invalid reports")
     mode.add_argument("--force", action="store_true", help="Replace even current reports")
     args = parser.parse_args()
+    args.difficulty = args.difficulty or args.advanced
     paths = [args.path]
     if args.path.is_dir():
         paths = sorted(p for p in args.path.glob("**/*.yaml" if args.recursive else "*.yaml")
@@ -48,7 +50,7 @@ def main():
                 from map_editor.services.difficulty import generate as annotate
                 if data is None:
                     raise ValueError("Run with --refresh to update geometry reports")
-                result = annotate(source, data)
+                result = annotate(source, data, advanced=args.advanced)
                 print("Difficulty", path, round(result["difficulty"]["overall"], 1))
         except (OSError, MapYamlError, ValueError, ArithmeticError, TypeError, KeyError, csv.Error) as exc:
             print("Failed", path, exc, file=sys.stderr)

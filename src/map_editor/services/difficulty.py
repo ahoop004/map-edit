@@ -272,10 +272,13 @@ def analyze(source, geometry, vehicle=Vehicle()):
     return report, columns
 
 
-def generate(source, geometry, vehicle=Vehicle()):
+def generate(source, geometry, vehicle=Vehicle(), *, advanced=False):
     from .difficulty_plot import render
 
     report, columns = analyze(source, geometry, vehicle)
+    if advanced:
+        from .advanced_demand import augment
+        augment(report, columns, geometry)
     stem = source.path.stem
     with tempfile.TemporaryDirectory(dir=source.path.parent) as tmp:
         base = Path(tmp) / (stem + "_difficulty.json")

@@ -32,7 +32,10 @@ BANDS = [
 
 
 def render(path, geometry, report, c, title):
-    fig = Figure(figsize=(15, 11), dpi=140, facecolor="white")
+    present = {a["type"] for a in report["annotations"]}
+    tags = [t for t in report["annotation_types"] if t in present or t in TAGS]
+    extra = 0.228 * (len(tags) - 12)
+    fig = Figure(figsize=(15, 11 + extra), dpi=130, facecolor="white")
     FigureCanvasAgg(fig)
     lap = report["length_m"]
     s = c["s_m"]
@@ -137,23 +140,31 @@ def render(path, geometry, report, c, title):
     speed.set_ylim(0, report["vehicle"]["max_speed_mps"] * 1.06)
     speed.set_yticks([0, 3, 6, 9])
     speed.tick_params(labelbottom=False)
-    bands = fig.add_axes([0.198, 0.09, 0.762, 0.302])
-    bands.set_ylim(12.6, -0.6)
+    scale = 11 / (11 + extra)
+    for text in fig.texts:
+        x, y = text.get_position()
+        text.set_position((x, 1 - (1 - y) * scale))
+    for ax in fig.axes:
+        x, y, width, height = ax.get_position(original=True).bounds
+        ax.set_position([x, 1 - (1 - y) * scale, width, height * scale])
+    bands = fig.add_axes([0.198, 0.09 * scale, 0.762, 1 - 0.698 * scale])
+    bands.set_ylim(len(tags) + 0.6, -0.6)
     bands.set_yticks(
-        range(13),
-        ["Turn classification"] + [tag.replace("_", " ").capitalize() for tag in TAGS],
+        range(len(tags) + 1),
+        ["Turn classification"]
+        + [tag.replace("_to_", " → ").replace("_", " ").capitalize() for tag in tags],
     )
     bands.tick_params(axis="y", pad=12)
     bands.set_xlabel("Distance from start (m)", color=MUTED, labelpad=8)
     for ax in (speed, bands):
         ax.set_xlim(0, lap)
         ax.spines[:].set_visible(False)
-        ax.tick_params(length=0, labelsize=10, colors=INK)
+        ax.tick_params(length=0, labelsize=9 if extra else 10, colors=INK)
         ax.set_xticks(
             np.linspace(0, lap, 11), [f"{d:.1f}" for d in np.linspace(0, lap, 11)]
         )
         ax.grid(axis="x", color="#a6bacc", lw=0.6, alpha=0.55)
-    for i, tag in enumerate(("turn", *TAGS)):
+    for i, tag in enumerate(("turn", *tags)):
         bands.axhspan(i - 0.36, i + 0.36, color="#eff3f6", lw=0, zorder=-1)
         entries = (
             geometry["segments"]
@@ -162,7 +173,7 @@ def render(path, geometry, report, c, title):
         )
         for a in entries:
             start, end = a["start_m"], a["end_m"]
-            color = FEATURE_COLORS[a["type"]] if i == 0 else BANDS[i - 1]
+            color = FEATURE_COLORS[a["type"]] if i == 0 else BANDS[(i - 1) % len(BANDS)]
             for lo, hi in (
                 [(start, lap), (0, end)] if a["crosses_seam"] else [(start, end)]
             ):
