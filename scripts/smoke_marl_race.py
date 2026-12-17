@@ -44,6 +44,12 @@ def smoke(bundle: Path, reference: Path) -> dict:
     assert runtime.image_path == data.image_path and runtime.image_size == data.image_size
     geometry = prepare_centerline_geometry(data.centerline)
     assert geometry.closed
+    from env.centerline_state import CenterlineProgressTracker
+    progress = CenterlineProgressTracker(["car"])
+    for i, sign in [(-3, 0), (3, 1), (-3, -1)]:
+        x, y, yaw = data.centerline[i]
+        state = progress.update(data.centerline, [x], [y], [yaw], [1.], [0.], {"car": 0})["car"]
+        assert np.sign(state["progress_delta"]) == sign
     with Image.open(bundle.with_suffix(".png")) as png, Image.open(bundle.with_suffix(".pgm")) as pgm:
         assert np.array_equal(np.asarray(png.convert("L")), np.asarray(pgm.convert("L")))
     points = extract_spawn_points(data, data.metadata)
@@ -110,7 +116,7 @@ def smoke(bundle: Path, reference: Path) -> dict:
         assert scanner.dt[0, 0] == 0
     else:
         assert not np.isfinite(contact_at(outside))
-    return {"bundle": str(bundle), "occupancy_mode": mode,
+    return {"signed_progress": "passed", "bundle": str(bundle), "occupancy_mode": mode,
             "environment_overrides": {"track_inverted": inverted},
             "image_size": data.image_size, "centerline_samples": len(data.centerline),
             "wall_count": len(data.walls), "closed": geometry.closed,

@@ -119,6 +119,20 @@ def motif(tag, rng, t):
 def circuit(tag, rng, t, width, *, design=None):
     n, elements = design if design is not None else motif(tag, rng, t)
     spacing = 0.085 if design or tag in ("sweeper", "composite") else 0.1
+    edges, heading = integrate(elements, spacing)
+    if not np.isclose(abs(heading * n), 2 * np.pi):
+        raise ValueError("Expected one signed revolution")
+    deltas = np.concatenate(
+        [edges * np.exp(1j * i * heading) for i in range(n)]
+    )
+    if abs(deltas.sum()) >= 1e-7:
+        raise ValueError("Open circuit")
+    z = np.roll(np.cumsum(deltas), -round(elements[0] / (2 * spacing)))
+    z -= z[0]
+    return walls(z, width)
+
+
+def integrate(elements, spacing):
     edges = []
     heading = 0.0
     for part in elements:
@@ -143,19 +157,18 @@ def circuit(tag, rng, t, width, *, design=None):
         else:
             count = int(np.ceil(part / spacing))
             edges.extend([part / count * np.exp(1j * heading)] * count)
-    assert np.isclose(heading * n, 2 * np.pi)
-    deltas = np.concatenate(
-        [np.array(edges) * np.exp(1j * i * heading) for i in range(n)]
-    )
-    assert abs(deltas.sum()) < 1e-7
-    z = np.roll(np.cumsum(deltas), -round(elements[0] / (2 * spacing)))
-    z -= z[0]
-    return walls(z, width)
+    return np.array(edges), heading
+
+
+def inner_offset(z, offset):
+    # The left normal points out of a clockwise ring.
+    return offset if np.imag(np.vdot(z, np.roll(z, -1))) > 0 else -offset
 
 
 def walls(z, width):
     tangent = np.roll(z, -1) - np.roll(z, 1)
     offset = 1j * tangent / abs(tangent) * width / 2
+    offset = inner_offset(z, offset)
     center, inner, outer = xy(z), xy(z + offset), xy(z - offset)
     road = Polygon(outer, [inner])
     line = LinearRing(center)

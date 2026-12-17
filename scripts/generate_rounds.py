@@ -6,7 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from generate_curriculum import candidate, circuit, clean_raster, export, motif, walls
+from generate_curriculum import candidate, circuit, clean_raster, export, inner_offset, motif, walls
 from scipy.ndimage import gaussian_filter1d
 
 from map_editor.services import characteristics, difficulty
@@ -179,6 +179,7 @@ def variable(z, width):
 
     dz = np.roll(z, -1) - np.roll(z, 1)
     offset = 1j * width * dz / abs(dz) / 2
+    offset = inner_offset(z, offset)
     center, inner, outer = xy(z), xy(z + offset), xy(z - offset)
     road = Polygon(outer, [inner])
     line = LinearRing(center)
@@ -192,13 +193,7 @@ def variable(z, width):
 
 
 def screen(tag, paths, s, width):
-    src = characteristics.Source(
-        Path("trial.yaml"), paths[0], Path("/dev/null"), "trial", True
-    )
-    g = characterize(paths[0], "trial", "trial")
-    d, c = difficulty.analyze(src, g)
-    c["width_m"] = np.interp(c["s_m"], s, width, period=d["length_m"])
-    augment(d, c, g)
+    g, d, c = measure(paths, s, width)
     counts = [a["type"] for a in d["annotations"]]
     if tag.startswith("advanced"):
         if len(set(counts)) < 16:
@@ -209,6 +204,17 @@ def screen(tag, paths, s, width):
         0.85 * d["difficulty"]["overall"]
         + 15 * np.clip((12 - c["width_m"] / 0.27) / 10, 0, 1).mean()
     )
+
+
+def measure(paths, s, width):
+    src = characteristics.Source(
+        Path("trial.yaml"), paths[0], Path("/dev/null"), "trial", True
+    )
+    g = characterize(paths[0], "trial", "trial")
+    d, c = difficulty.analyze(src, g)
+    c["width_m"] = np.interp(c["s_m"], s, width, period=d["length_m"])
+    augment(d, c, g)
+    return g, d, c
 
 
 def choose(tag):

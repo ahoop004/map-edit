@@ -62,6 +62,16 @@ PAIRS = (
 )
 
 
+def qualifying_bends(k, ds):
+    bends = []
+    for r in periodic_runs(np.where(abs(k) > 0.04, np.sign(k), 0)):
+        b = abs(k[r])
+        if b.max() < 0.06 or len(r) * ds < 0.8 or b.sum() * ds < 0.12:
+            continue
+        bends.append(r)
+    return bends
+
+
 def augment(report, c, geom):
     if not report["closed"]:
         raise ValueError("Advanced demand requires a closed circuit")
@@ -114,12 +124,9 @@ def augment(report, c, geom):
         for r in runs(mask, minimum):
             masks[tag][r] = True
 
-    bends = []
-    for r in periodic_runs(np.where(abs(k) > 0.04, np.sign(k), 0)):
+    bends = qualifying_bends(k, ds)
+    for r in bends:
         b = abs(k[r])
-        if b.max() < 0.06 or len(r) * ds < 0.8 or b.sum() * ds < 0.12:
-            continue
-        bends.append(r)
         angle = b.sum() * ds
         peak = b.max()
         core = b[b > 0.6 * peak]
