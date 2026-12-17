@@ -21,6 +21,7 @@ TAGS = {
     "T": "hairpin extended_hairpin low_speed_hairpin",
     "R": "chicane s_curve rapid_reversal",
 }
+TIGHT_OVERLAP = 0.8
 PAIRS = [a + b for a in "STR" for b in "STR"]
 SPLITS = ("train", "selection", "final_test")
 BINS = ("overlap", "0-3", "3-6", "6-15", ">15")
@@ -70,7 +71,7 @@ def extract(g, d, c):
     for key, runs in groups.items():
         for i, run, sources in runs:
             if key == "S" and any(
-                len(np.intersect1d(run, t)) >= 0.8 * min(len(t), len(run))
+                len(np.intersect1d(run, t)) >= TIGHT_OVERLAP * min(len(t), len(run))
                 for _, t, _ in groups["T"]
             ):
                 continue
