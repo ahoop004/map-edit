@@ -68,3 +68,35 @@ def test_signed_closure_replay_and_independence():
         assert np.array_equal(layout(winding)[0], center)
         transformed = np.roll(center[::-1] * [1, -1] + [10, 20], 100, axis=0)
         assert compare(signature(transformed), [signature(center)])["shape_distance"] < 0.01
+
+
+def test_expansion_gaps_account_for_both_directions():
+    from collections import Counter
+
+    from generate_round4 import gaps
+
+    counts = Counter({("T", "left"): 55, ("T", "right"): 45})
+    assert sum(gaps(counts, 0.45).values()) == 0
+    counts["T", "left"] += 10
+    assert gaps(counts, 0.45)["T", "right"] == 4.5
+
+
+def test_map_move_rolls_back_on_bad_inventory(tmp_path, monkeypatch):
+    import consolidate_maps as migration
+
+    (tmp_path / "maps").mkdir()
+    for group in ("skills", "generated"):
+        folder = tmp_path / ("maps_" + group)
+        folder.mkdir()
+        (folder / "original").write_text(group)
+    monkeypatch.setattr(migration, "stage", lambda *_: {})
+    monkeypatch.setattr(migration, "inventory", lambda *_: [{"map": "bad"}])
+    import pytest
+
+    with pytest.raises(ValueError, match="inventory differs"):
+        migration.install(tmp_path, tmp_path)
+    for group in ("skills", "generated"):
+        folder = tmp_path / ("maps_" + group)
+        assert not folder.is_symlink()
+        assert (folder / "original").read_text() == group
+        assert not (tmp_path / "maps" / group).exists()

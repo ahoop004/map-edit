@@ -46,7 +46,7 @@ TASKS = (
 )
 
 
-def recipe(rng, focus, winding, first):
+def recipe(rng, focus, winding, first, *, expansion=False):
     """Unequal sectors. Close position by adjusting only their leading straights."""
     sign = 1 if winding == "ccw" else -1
     u = rng.uniform
@@ -62,6 +62,11 @@ def recipe(rng, focus, winding, first):
         choices[1:] = [rng.choice(["RS", "SR"]), rng.choice(["T", "TR", "RT"])]
     for _ in range(rng.choice([0, 0, 1, 1, 2])):
         choices.append(rng.choice(["T", "TR", "RT", "R", "S", "RS", "ST", "TT"]))
+    if expansion:
+        # Include opposing bends while varying the secondary sector mix.
+        choices[1:] = rng.choice(
+            ["TR", "RT", "SR", "RS", "RR", "T", "S"], len(choices) - 1
+        ).tolist()
     turns = u(0.8, 1.2, len(choices))
     turns *= 360 / turns.sum()
     sectors = []
@@ -73,7 +78,9 @@ def recipe(rng, focus, winding, first):
             parts.append((float(angle * sign), float(r), shape))
 
         for j, key in enumerate(pattern):
-            if j:
+            if j and expansion and pattern in ("SS", "TT"):
+                parts.append(u(2.1, 3.6) if pattern == "SS" else u(3.7, 4.15))
+            elif j:
                 parts.append(
                     u(4.3, 7)
                     if tag in ("short_TT", "short_straight_T")
@@ -133,7 +140,8 @@ def recipe(rng, focus, winding, first):
     # Side lengths of the polygon circumscribing a unit circle.
     half = np.tan(np.radians(turns) / 2)
     free = half + np.roll(half, 1)
-    runs += free * np.max((u(20, 38) - runs) / free)
+    grid = u(19, 54) if expansion else u(20, 38)
+    runs += free * np.max((grid - runs) / free)
     parts = []
     for run, sector in zip(runs, sectors):
         parts.extend([float(run), *sector])
@@ -250,12 +258,18 @@ def signature(points):
     return shape, np.fft.fft([turns, turns[::-1]]) / np.linalg.norm(turns)
 
 
-def reference_signatures(root):
+def reference_signatures(root, *, original_only=False):
+    # Compatibility aliases can refer to folders already nested inside maps/.
     paths = sorted(
-        p
-        for folder in ("maps_skills", "maps_generated", "maps")
-        for p in (root / folder).rglob("*_centerline.csv")
+        {
+            p.resolve()
+            for folder in ("maps_skills", "maps_generated", "maps")
+            for p in (root / folder).rglob("*_centerline.csv")
+        }
     )
+    if original_only:
+        installed = {(root / "maps_skills" / group).resolve() for group in ("round3", "round4")}
+        paths = [p for p in paths if p.parent.parent not in installed]
     return [signature(np.loadtxt(p, delimiter=",", skiprows=1, usecols=(0, 1))) for p in paths]
 
 
@@ -359,7 +373,8 @@ def publish(job):
     name = m["id"]
     path = root / name / (name + ".yaml")
     info = {k: m[k] for k in ("seed", "slot", "group", "focus", "width", "winding", "parts")}
-    info.update(source="round3", start_m=0.0, end_m=m["length_m"])
+    origin = m.get("origin", "round3")
+    info.update(source=origin, start_m=0.0, end_m=m["length_m"])
     paths = replay(m)
     export(root, name, paths, [info], advanced=True)
     clean_raster(path.with_suffix(""))
@@ -375,7 +390,7 @@ def publish(job):
     ]
     checks = check(path, reference)
     checks["bundle"] = str(path.relative_to(root))
-    measured.update(map=checks["bundle"], origin="round3", source=f"round3/{m['seed']}")
+    measured.update(map=checks["bundle"], origin=origin, source=f"{origin}/{m['seed']}")
     return dict(m, **measured), checks
 
 
@@ -413,6 +428,9 @@ def main():
         "--inventory", type=Path, default=BASE / "generated_maps/round3_inventory.json"
     )
     parser.add_argument("--reference", type=Path, default=BASE.parent / "marl_race")
+    parser.add_argument(
+        "--replay", action="store_true", help="Rebuild the pilot using only pre-Round 3 references"
+    )
     parser.add_argument("--seed", type=int, default=3100000)
     parser.add_argument("--attempts", type=int, default=20)
     parser.add_argument("--workers", type=int, default=6)
@@ -453,7 +471,7 @@ def main():
     root.mkdir(parents=True, exist_ok=False)
     with ProcessPoolExecutor(args.workers) as pool:
         out = candidates(pool, args.seed, args.attempts, args.winding, args.first)
-        bank = reference_signatures(args.reference)
+        bank = reference_signatures(args.reference, original_only=args.replay)
         references = len(bank)
         selected, rejected = select(out, baseline, bank, args)
         print(len(selected), rejected, flush=True)

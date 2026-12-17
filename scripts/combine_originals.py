@@ -121,13 +121,19 @@ def build(root, name):
     return paths, intervals
 
 
-def export(directory, name, paths, intervals, *, advanced=False, grid_offset=0.48):
-    center, inner, outer = paths
+def corridor_raster(paths):
+    _, inner, outer = paths
     walls = [[Point2D(*p) for p in wall] for wall in (outer, inner)]
     resolution = 0.065
     pixels, width, height, ox, oy = rasterize_corridor(
         walls, resolution=resolution, padding=3.0
     )
+    return walls, resolution, pixels, width, height, ox, oy
+
+
+def export(directory, name, paths, intervals, *, advanced=False, grid_offset=0.48):
+    center, inner, outer = paths
+    walls, resolution, pixels, width, height, ox, oy = corridor_raster(paths)
     folder = directory / name
     folder.mkdir(parents=True, exist_ok=True)
     _write_png(pixels, width, height, folder / (name + ".png"))

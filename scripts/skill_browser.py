@@ -35,15 +35,15 @@ function select(key){
 function refresh(){
  el('limit').textContent=el('range').value;
  const f=el('focus').value,s=el('split').value;
- el('config').textContent=!installed?'Proposed splits · staged only':'maps='+(group.startsWith('f110')&&f?'f110/'+f:'skill_'+group);
- const matches=rows.filter(r=>r.group===group&&(!f||r.focus===f)&&(!s||r.split===s)&&(!el('fresh').checked||r.origin==='skills_new')&&Number(r.difficulty)<=Number(el('range').value));
+ el('config').textContent=!installed?'Proposed splits · staged only':group==='originals'?'Original maps':group==='generated'?'maps=manifest':'maps='+(group.startsWith('f110')&&f?'f110/'+f:'skill_'+group);
+ const matches=rows.filter(r=>r.group===group&&(!f||r.focus===f)&&(!s||r.split===s)&&(!el('fresh').checked||['skills_new','round3','round4'].includes(r.origin))&&Number(r.difficulty)<=Number(el('range').value));
  el('count').textContent=matches.length+(matches.length===1?' track':' tracks')+'   /   ranked by difficulty';
  const list=el('list');list.replaceChildren();list.scrollTop=0;
  el('open').hidden=!matches.length;
  el('links').textContent=matches.length?'':'No tracks match. Change a filter to continue.';
  for(const r of matches){
   const b=document.createElement('button');
-  b.innerHTML='<span>'+r.rank+' · '+r.focus.replaceAll('_',' ')+'</span><b>'+Number(r.difficulty).toFixed(1)+'</b><small>'+r.split+' · '+Math.round(r.length_m)+' m'+(r.origin==='skills_new'?' · New':'')+'</small>';
+  b.innerHTML='<span>'+r.rank+' · '+r.focus.replaceAll('_',' ')+'</span><b>'+Number(r.difficulty).toFixed(1)+'</b><small>'+r.split+' · '+Math.round(r.length_m)+' m'+(['skills_new','round3','round4'].includes(r.origin)?' · New':'')+'</small>';
   b.onclick=()=>{
     for(const x of list.children)x.setAttribute('aria-pressed',String(x===b));
     const base=r.map.slice(0,-5);
@@ -62,17 +62,21 @@ select(group);
 def render(root, rows, labels=None):
     installed = labels is None
     labels = labels or {
-        k: {"f110_single": "F110 singles", "f110_blend": "F110 blends"}.get(k, k.capitalize())
+        k: {
+            "f110_single": "F110 singles",
+            "f110_blend": "F110 blends",
+            "round3": "Round 3",
+            "round4": "Round 4",
+            "generated": "Benchmark",
+        }.get(k, k.capitalize())
         for k in dict.fromkeys(r["group"] for r in rows)
     }
     page = (
         PAGE.replace("LABELS", json.dumps(labels))
         .replace("INSTALLED", json.dumps(installed))
         .replace("TOTAL", str(len(rows)))
-        .replace("NEW", str(sum(r["origin"] in ("skills_new", "round3") for r in rows)))
+        .replace("NEW", str(sum(r["origin"] in ("skills_new", "round3", "round4") for r in rows)))
     )
-    if not installed:
-        page = page.replace("skills_new", "round3")
 
     data = [
         {

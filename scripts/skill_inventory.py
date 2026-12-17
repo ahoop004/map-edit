@@ -216,8 +216,17 @@ def report(maps):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, default=BASE.parent / "marl_race/maps_skills")
-    p.add_argument("--out", type=Path, default=BASE / "generated_maps/round3_inventory.json")
+    p.add_argument("--baseline", action="store_true", help="Exclude Round 3 and 4 additions")
+    p.add_argument("--out", type=Path)
     args = p.parse_args()
     maps = inventory(args.root)
+    expanded = any(m["origin"] in ("round3", "round4") for m in maps)
+    if args.baseline:
+        maps = [m for m in maps if m["origin"] not in ("round3", "round4")]
+    if args.out is None:
+        name = (
+            "skills_inventory.json" if expanded and not args.baseline else "round3_inventory.json"
+        )
+        args.out = BASE / "generated_maps" / name
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({"maps": maps, "summary": report(maps)}, allow_nan=False))

@@ -17,6 +17,13 @@ def clean_raster(base):
     if magic != b"P5" or depth != b"255":
         raise ValueError("Unexpected raster format")
     w, h = map(int, size.split())
+    pixels = clean_pixels(raw, w, h)
+    _write_pgm(pixels, w, h, pgm)
+    _write_png(pixels, w, h, base.with_suffix(".png"))
+
+
+def clean_pixels(raw, w, h):
+    """Validate the corridor and remove only single-pixel islands."""
     components, _ = label(np.frombuffer(raw, np.uint8).reshape(h, w))
     sizes = np.bincount(components.ravel())[1:]
     if (sizes > 1).sum() != 1:
@@ -24,9 +31,7 @@ def clean_raster(base):
     free = components == (sizes.argmax() + 1)
     if label(~free)[1] != 2:
         raise ValueError("Invalid track topology")
-    pixels = (free.astype(np.uint8) * 255).tobytes()
-    _write_pgm(pixels, w, h, pgm)
-    _write_png(pixels, w, h, base.with_suffix(".png"))
+    return (free.astype(np.uint8) * 255).tobytes()
 
 
 def candidate(rng, shanghai):
