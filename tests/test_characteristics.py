@@ -87,3 +87,32 @@ def test_repeated_opposing_bends_are_paired_across_seam():
     runs = list(_partition(k, k*.1, .1, Thresholds()))
     assert sorted(kind for kind, *_ in runs) == ["s_curve"]*3 + ["straight"]
     assert sum(len(run) for _, run, _ in runs) == len(k)
+
+
+@pytest.mark.parametrize("degrees, expected", [(12, "slight_"), (45, ""), (90, "hard_")])
+@pytest.mark.parametrize("sign, direction", [(1, "left"), (-1, "right")])
+def test_directional_bend_across_seam_and_short_coast(degrees, expected, sign, direction):
+    from map_editor.services.track_characterization import _partition, Thresholds
+
+    k = np.roll(np.repeat([sign*np.radians(degrees)/2, 0.], [20, 10]), -10)
+    runs = list(_partition(k, k*.1, .1, Thresholds()))
+    assert [(kind, directions) for kind, _, directions in runs] == [
+        ("straight", []), (expected+direction, [direction])]
+
+
+def test_double_apex_hairpin_and_straight_jitter():
+    from map_editor.services.track_characterization import _partition, Thresholds
+
+    k = np.repeat([.31, .05, .31, 0., -.04, 0.], [50, 1, 50, 10, 8, 10])
+    runs = list(_partition(k, k*.1, .1, Thresholds()))
+    assert [(kind, len(run)) for kind, run, _ in runs] == [("hairpin", 101), ("straight", 28)]
+
+
+def test_broad_circle_and_short_open_straight():
+    from map_editor.services.track_characterization import characterize
+
+    theta = np.linspace(0, 2*np.pi, 1000, endpoint=False)
+    circle = 55*np.column_stack((np.cos(theta), np.sin(theta)))
+    assert [r["type"] for r in characterize(circle, "", "")["segments"]] == ["sweeper"]
+    line = np.array([[0., 0.], [1., 0.]])
+    assert characterize(line, "", "", closed=False)["segments"][0]["type"] == "straight"

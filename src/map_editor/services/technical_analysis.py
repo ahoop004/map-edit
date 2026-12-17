@@ -113,7 +113,7 @@ def analyze_geometry(points, *, sigma_m=.4, spacing_m=.1, straight_threshold=.02
     return out
 
 
-def wall_measurements(centerline,wall_csv,spacing_m=2.):
+def wall_measurements(centerline,wall_csv,spacing_m=2., *, include_profile=False):
     """Normal-ray width and nearest segment distance; estimates, not clearance certification."""
     walls={}
     with Path(wall_csv).open() as handle:
@@ -129,7 +129,7 @@ def wall_measurements(centerline,wall_csv,spacing_m=2.):
     a=np.asarray(a);b=np.asarray(b);edge=b-a;norm2=(edge*edge).sum(axis=1)
     valid=norm2>1e-16;a=a[valid];edge=edge[valid];norm2=norm2[valid]
     xy,_,_=resample(centerline,spacing_m)
-    widths=[];clearances=[]
+    widths=[];clearances=[];profile=[]
     for i,p in enumerate(xy):
         tangent=xy[(i+1)%len(xy)]-xy[(i-1)%len(xy)]
         tangent=tangent/np.linalg.norm(tangent);n=np.array([-tangent[1],tangent[0]])
@@ -142,8 +142,9 @@ def wall_measurements(centerline,wall_csv,spacing_m=2.):
         hits=t[(u>=0)&(u<=1)]
         pos=hits[hits>=0];neg=hits[hits<0]
         if len(pos) and len(neg): widths.append(float(pos.min()-neg.max()))
+        if include_profile: profile.append(widths[-1] if len(pos) and len(neg) else np.nan)
         fraction=np.clip((-rel*edge).sum(axis=1)/norm2,0,1)
         clearances.append(float(np.linalg.norm(rel+fraction[:,None]*edge,axis=1).min()))
-    return dict(status='sampled_estimates_only',poses_sampled=len(xy),normal_ray_valid_poses=len(widths),
+    return dict(**({"width_profile_m": profile} if include_profile else {}),status="sampled_estimates_only",poses_sampled=len(xy),normal_ray_valid_poses=len(widths),
         normal_ray_corridor_width_m=distribution(widths),nearest_wall_clearance_m=distribution(clearances),
         method='periodic 2 m centerline samples; normal-ray segment hits and nearest wall segments; no vehicle footprint certification')

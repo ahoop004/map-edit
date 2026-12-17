@@ -17,6 +17,16 @@ A PySide6 desktop tool for inspecting and editing ROS map bundles used in F1TENT
 - Paper-inspired rounded L circuit preset and seeded track collections, with
   replayable recipes, measured geometry, and curvature/width profiles.
 
+## Track characteristics
+
+The editor and exported reports give priority to hairpins, sweepers, chicanes and S-curves. For remaining bends, the default thresholds use the total change in heading along the direction of travel. A change of 4° to under 30° gives a slight left or right, 30° to under 75° gives a left or right, and 75° or more gives a hard left or right. Smaller fluctuations and short straight links count as straight.
+
+[Compare the previous and updated labels on Budapest and validation composite 01](docs/turn-classification.png).
+
+Use **Regenerate Characteristics** in the editor or run `python3 scripts/characterize_tracks.py --refresh -r PATH` for an existing map directory. Regenerate plots from the updated reports to see the new labels.
+
+Use `python3 scripts/characterize_tracks.py --refresh --difficulty -r PATH` with the development dependencies to add [driving demand annotations](docs/driving-demand.md), a sampled CSV, and a PNG with separate geometry and difficulty views.
+
 ## Longitudinal coordinates
 
 On closed tracks, the first point is the forward intersection of the finite

@@ -7,9 +7,10 @@ import numpy as np
 from .alignment import arc_lengths, validate_partition
 from .technical_analysis import periodic_geometry, periodic_runs
 
-FEATURES = ("straight", "sweeper", "hairpin", "chicane", "s_curve", "other")
+FEATURES = ("straight", "sweeper", "hairpin", "chicane", "s_curve",
+            "slight_left", "slight_right", "left", "right", "hard_left", "hard_right", "other")
 SCHEMA = "1.0.0"
-ALGORITHM = "directed_turns.v2"
+ALGORITHM = "directed_turns.v3"
 
 
 @dataclass(frozen=True)
@@ -18,7 +19,9 @@ class Thresholds:
     sigma_m: float = .32
     width_spacing_m: float = .5
     straight_max_inv_m: float = .025
-    straight_min_m: float = 3.
+    bend_min_angle_rad: float = math.radians(4)
+    normal_min_angle_rad: float = math.radians(30)
+    hard_min_angle_rad: float = math.radians(75)
     noise_m: float = .5
     valley_fraction: float = .6
     valley_window_m: float = 1.5
@@ -63,6 +66,11 @@ def _select_pairs(candidates):
     return max(best(candidates[:-1]), best(candidates[1:]))[-1]
 
 
+def _is_hairpin(angle, length, p):
+    return (p.hairpin_min_angle_rad <= angle <= p.hairpin_max_angle_rad
+            and length <= p.hairpin_max_radius_m * angle)
+
+
 def _partition(k, turns, step, p):
     # Reject isolated excursions, then bridge sub-noise gaps of the same sign.
     signs = np.where(abs(k) <= p.straight_max_inv_m, 0, np.sign(k))
@@ -76,6 +84,7 @@ def _partition(k, turns, step, p):
 
     # A connector can touch a lobe without a sign reversal. Split only at
     # pronounced local minima between two sustained curvature peaks.
+    continuous = signs.copy()
     window = max(1, round(p.valley_window_m/step))
     magnitude = abs(k)
     valleys = np.flatnonzero((magnitude < np.roll(magnitude, 1))
@@ -87,19 +96,26 @@ def _partition(k, turns, step, p):
                for j in sides):
             signs[i] = 0
 
-    labels = np.full(len(k), "other", dtype=object)
+    # A wide arc can stay below the local curvature cutoff while still
+    # accumulating a substantial turn. Require consistent direction.
+    for run in periodic_runs(continuous):
+        if continuous[run[0]] or len(run)*step < p.sweeper_min_length_m:
+            continue
+        angle = turns[run].sum()
+        if (abs(angle) >= p.sweeper_min_angle_rad and abs(k[run]).max() <= 1/p.sweeper_min_radius_m
+                and np.all(turns[run] * angle >= 0)):
+            signs[run] = np.sign(angle)
+
+    labels = np.full(len(k), "straight", dtype=object)
     bends = []
     for run in periodic_runs(signs):
         length = len(run)*step
         if not signs[run[0]]:
-            if length >= p.straight_min_m:
-                labels[run] = "straight"
             continue
         values = abs(k[run])
         angle = abs(float(turns[run].sum()))
         peak = float(values.max())
-        if (p.hairpin_min_angle_rad <= angle <= p.hairpin_max_angle_rad
-                and length <= p.hairpin_max_radius_m*angle):
+        if _is_hairpin(angle, length, p):
             labels[run] = "hairpin"
         elif (length >= p.sweeper_min_length_m and angle >= p.sweeper_min_angle_rad
               and peak <= 1/p.sweeper_min_radius_m):
@@ -139,6 +155,22 @@ def _partition(k, turns, step, p):
     for start, size, kind in _select_pairs(candidates):
         labels[np.arange(start, start+size) % len(k)] = f"{kind}:{start}"
 
+    # Rejoin same-direction lobes across local minima only where no
+    # specialist claimed them. Measure each remaining bend as a whole.
+    remaining = np.where(labels == "straight", continuous, 0)
+    for run in periodic_runs(remaining):
+        sign = remaining[run[0]]
+        if not sign:
+            continue
+        angle = abs(float(turns[run].sum()))
+        if _is_hairpin(angle, len(run)*step, p):
+            labels[run] = "hairpin"
+        elif angle >= p.bend_min_angle_rad:
+            direction = "left" if sign > 0 else "right"
+            prefix = ("hard_" if angle >= p.hard_min_angle_rad else
+                      "slight_" if angle < p.normal_min_angle_rad else "")
+            labels[run] = prefix + direction
+
     for run in periodic_runs(labels):
         kind = labels[run[0]].split(":")[0]
         directions = []
@@ -159,6 +191,7 @@ def _metrics(k):
 def characterize(points, map_id, checksum, widths=(), parameters=Thresholds(), *, closed=True):
     p = parameters
     if (not all(math.isfinite(v) and v >= 0 for v in asdict(p).values())
+            or not p.bend_min_angle_rad <= p.normal_min_angle_rad <= p.hard_min_angle_rad
             or not p.width_spacing_m or not p.sweeper_min_radius_m or not 0 < p.peak_fraction <= 1):
         raise ValueError("Invalid measurement parameters")
     if closed:
@@ -174,7 +207,7 @@ def characterize(points, map_id, checksum, widths=(), parameters=Thresholds(), *
         count = max(1, math.ceil(lap/p.spacing_m))
         step = lap/count
         turns = k = np.zeros(count)
-        runs = [("straight" if lap >= p.straight_min_m else "other", np.arange(count), [])]
+        runs = [("straight", np.arange(count), [])]
     segments = []
     for i, (kind, run, directions) in enumerate(runs):
         start = float(run[0]*step)
